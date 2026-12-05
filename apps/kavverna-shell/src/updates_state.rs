@@ -2,6 +2,7 @@
 //! pkexec installs it through `--apply-update`, the new process takes the name, and this one
 //! watches it from outside and goes back to the previous package if it never reports healthy.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -18,12 +19,13 @@ use updates::{Outcome, Staged, UpdateError, UpdateRecord, Version, Watch, releas
 use crate::apply_update::{self, Applied};
 use crate::dictation_state::{self, Phase};
 use crate::switch::Running;
-use crate::{features_view, remote, settings, tray, updates_view};
+use crate::{features_view, panel, remote, settings, tray, updates_view};
 
 const REPOSITORY: &str = "https://github.com/novasvilla/kavverna";
 pub const INSTALLED_BINARY: &str = "/usr/bin/kavverna-shell";
 const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
 const PKEXEC: &str = "/usr/bin/pkexec";
+const PACMAN: &str = "/usr/bin/pacman";
 /// How often the loop wakes to ask whether a check is due; `due` keeps it to once a day.
 const RECHECK: Duration = Duration::from_secs(60 * 60);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
@@ -367,6 +369,7 @@ fn conclude(ended: Ended) {
             let err = restart_installed();
             tracing::error!(%err, "rolled back but could not restart");
             remote::take_back_name();
+            tray::show();
             change(|snapshot| {
                 snapshot.ready = None;
                 snapshot.busy = false;
@@ -382,7 +385,7 @@ fn conclude(ended: Ended) {
             });
         }
         Ended::Cancelled => say("Update cancelled"),
-        Ended::NotAuthorised => say("Not authorised to update"),
+        Ended::NotAuthorised => say("Not authorised, or pkexec could not run Kavverna"),
         // Forgotten so the next check stages it afresh rather than offering what root refused.
         Ended::Refused(why) => {
             *held(&STAGED) = None;
@@ -398,8 +401,13 @@ fn conclude(ended: Ended) {
 /// Everything applying does to the system, so the decisions can be tested without root, a
 /// password prompt or a second process.
 pub trait System {
-    /// pkexec's exit code for `--apply-update` on this package.
-    fn elevate(&mut self, package: &Path, version: Version) -> io::Result<i32>;
+    /// pkexec's exit code for `install_command`.
+    fn install(&mut self, staged: &Staged, current: Version) -> io::Result<i32>;
+    /// pkexec's exit code for `rollback_command`.
+    fn roll_back(&mut self, current: Version) -> io::Result<i32>;
+    /// Hides this process's tray icon and panel, so the new version's are the only ones.
+    fn step_aside(&mut self);
+    fn come_back(&mut self);
     fn hand_over_name(&mut self) -> bool;
     fn take_back_name(&mut self);
     fn forget_healthy(&mut self, version: Version);
@@ -427,7 +435,7 @@ pub enum Ended {
 
 pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> Ended {
     let version = staged.version;
-    match system.elevate(&staged.package, version) {
+    match system.install(staged, current) {
         Ok(0) => {}
         Ok(PROMPT_DISMISSED) => return Ended::Cancelled,
         Ok(NOT_AUTHORISED) => return Ended::NotAuthorised,
@@ -436,6 +444,7 @@ pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> End
     }
 
     system.forget_healthy(version);
+    system.step_aside();
     if !system.hand_over_name() {
         tracing::warn!("the shell's name could not be handed over");
     }
@@ -470,15 +479,48 @@ pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> End
     if let Err(err) = system.mark_bad(version) {
         tracing::error!(%err, %version, "could not record the failed version");
     }
-    let why = match system.elevate(&staged.previous, current) {
+    let why = match system.roll_back(current) {
         Ok(0) => return Ended::RolledBack(version),
-        Ok(PROMPT_DISMISSED) => "cancelled".to_owned(),
-        Ok(NOT_AUTHORISED) => "not authorised".to_owned(),
-        Ok(code) => refusal(code),
+        Ok(PROMPT_DISMISSED) => "the password prompt was dismissed".to_owned(),
+        Ok(NOT_AUTHORISED) => "not authorised, or pacman could not run".to_owned(),
+        Ok(code) => format!("pacman stopped with code {code}"),
         Err(err) => format!("pkexec could not run: {err}"),
     };
     system.take_back_name();
+    system.come_back();
     Ended::RollbackFailed(version, why)
+}
+
+/// The running binary installs: it verifies both packages as root and keeps the previous one
+/// where only root can reach it.
+pub fn install_command(staged: &Staged, current: Version) -> Vec<OsString> {
+    let mut command: Vec<OsString> =
+        vec![PKEXEC.into(), INSTALLED_BINARY.into(), apply_update::FLAG.into()];
+    for (package, version) in [(&staged.package, staged.version), (&staged.previous, current)] {
+        command.push(package.into());
+        command.push(staging::signature_of(package).into());
+        command.push(version.to_string().into());
+    }
+    command
+}
+
+/// Plain pacman on the package root kept and verified before installing, never the user's
+/// cache, and nothing from the new binary, which may not even start.
+pub fn rollback_command(current: Version) -> Vec<OsString> {
+    vec![
+        PKEXEC.into(),
+        PACMAN.into(),
+        "-U".into(),
+        "--noconfirm".into(),
+        apply_update::rollback_package(Path::new(apply_update::WORK_ROOT), current).into(),
+    ]
+}
+
+fn elevated(command: &[OsString]) -> io::Result<i32> {
+    let (program, arguments) =
+        command.split_first().ok_or_else(|| io::Error::other("an empty command"))?;
+    let status = Command::new(program).args(arguments).stdin(Stdio::null()).status()?;
+    Ok(status.code().unwrap_or(-1))
 }
 
 fn refusal(code: i32) -> String {
@@ -535,16 +577,21 @@ struct Installed {
 }
 
 impl System for Installed {
-    fn elevate(&mut self, package: &Path, version: Version) -> io::Result<i32> {
-        let status = Command::new(PKEXEC)
-            .arg(INSTALLED_BINARY)
-            .arg(apply_update::FLAG)
-            .arg(package)
-            .arg(staging::signature_of(package))
-            .arg(version.to_string())
-            .stdin(Stdio::null())
-            .status()?;
-        Ok(status.code().unwrap_or(-1))
+    fn install(&mut self, staged: &Staged, current: Version) -> io::Result<i32> {
+        elevated(&install_command(staged, current))
+    }
+
+    fn roll_back(&mut self, current: Version) -> io::Result<i32> {
+        elevated(&rollback_command(current))
+    }
+
+    fn step_aside(&mut self) {
+        panel::close();
+        tray::hide();
+    }
+
+    fn come_back(&mut self) {
+        tray::show();
     }
 
     fn hand_over_name(&mut self) -> bool {
@@ -659,9 +706,19 @@ mod tests {
     }
 
     impl System for Fake {
-        fn elevate(&mut self, package: &Path, version: Version) -> io::Result<i32> {
-            self.steps.push(format!("elevate {} {version}", package.display()));
+        fn install(&mut self, staged: &Staged, current: Version) -> io::Result<i32> {
+            self.steps.push(format!("install {} over {current}", staged.version));
             Ok(self.elevations.pop().expect("an elevation nobody scripted"))
+        }
+        fn roll_back(&mut self, current: Version) -> io::Result<i32> {
+            self.steps.push(format!("roll back to {current}"));
+            Ok(self.elevations.pop().expect("an elevation nobody scripted"))
+        }
+        fn step_aside(&mut self) {
+            self.steps.push("step aside".into());
+        }
+        fn come_back(&mut self) {
+            self.steps.push("come back".into());
         }
         fn hand_over_name(&mut self) -> bool {
             self.steps.push("hand over name".into());
@@ -707,14 +764,17 @@ mod tests {
         apply(fake, &staged(), version("0.7.0"))
     }
 
-    const NEW: &str = "elevate /cache/updates/0.8.0/kavverna-x86_64.pkg.tar.zst 0.8.0";
-    const PREVIOUS: &str = "elevate /cache/updates/0.7.0/kavverna-x86_64.pkg.tar.zst 0.7.0";
+    const NEW: &str = "install 0.8.0 over 0.7.0";
+    const PREVIOUS: &str = "roll back to 0.7.0";
 
     #[test]
     fn a_healthy_new_version_takes_over() {
         let mut fake = Fake::new(&[0], Behaves::ReportsAfter(5));
         assert_eq!(applied(&mut fake), Ended::Healthy(version("0.8.0")));
-        assert_eq!(fake.steps, [NEW, "forget healthy 0.8.0", "hand over name", "start"]);
+        assert_eq!(
+            fake.steps,
+            [NEW, "forget healthy 0.8.0", "step aside", "hand over name", "start"]
+        );
         assert!(fake.bad.is_empty());
     }
 
@@ -751,6 +811,7 @@ mod tests {
             [
                 NEW,
                 "forget healthy 0.8.0",
+                "step aside",
                 "hand over name",
                 "start",
                 "stop",
@@ -786,9 +847,60 @@ mod tests {
     #[test]
     fn a_cancelled_rollback_keeps_this_process_and_still_marks_the_version_bad() {
         let mut fake = Fake::new(&[0, 126], Behaves::DiesAfter(0));
-        assert_eq!(applied(&mut fake), Ended::RollbackFailed(version("0.8.0"), "cancelled".into()));
+        assert!(matches!(applied(&mut fake), Ended::RollbackFailed(v, _) if v == version("0.8.0")));
         assert_eq!(fake.bad, [version("0.8.0")]);
-        assert_eq!(fake.steps.last().map(String::as_str), Some("take back name"));
+        assert_eq!(fake.steps[fake.steps.len() - 2..], ["take back name", "come back"]);
+    }
+
+    #[test]
+    fn no_second_tray_icon_shows_while_the_new_version_is_watched() {
+        for behaves in [Behaves::ReportsAfter(3), Behaves::DiesAfter(3), Behaves::StaysSilent] {
+            let mut fake = Fake::new(&[0, 126], behaves);
+            applied(&mut fake);
+            let aside = fake.steps.iter().position(|step| step == "step aside").unwrap();
+            let start = fake.steps.iter().position(|step| step == "start").unwrap();
+            assert!(aside < start, "{:?}", fake.steps);
+        }
+    }
+
+    #[test]
+    fn going_back_is_pacman_on_the_root_owned_copy() {
+        let command: Vec<String> = rollback_command(version("0.7.0"))
+            .into_iter()
+            .map(|part| part.into_string().unwrap())
+            .collect();
+        assert_eq!(
+            command,
+            [
+                "/usr/bin/pkexec",
+                "/usr/bin/pacman",
+                "-U",
+                "--noconfirm",
+                "/var/cache/kavverna/rollback/rollback-0.7.0.pkg.tar.zst"
+            ]
+        );
+    }
+
+    #[test]
+    fn installing_hands_root_both_staged_packages_and_their_versions() {
+        let command: Vec<String> = install_command(&staged(), version("0.7.0"))
+            .into_iter()
+            .map(|part| part.into_string().unwrap())
+            .collect();
+        assert_eq!(
+            command,
+            [
+                "/usr/bin/pkexec",
+                INSTALLED_BINARY,
+                apply_update::FLAG,
+                "/cache/updates/0.8.0/kavverna-x86_64.pkg.tar.zst",
+                "/cache/updates/0.8.0/kavverna-x86_64.pkg.tar.zst.minisig",
+                "0.8.0",
+                "/cache/updates/0.7.0/kavverna-x86_64.pkg.tar.zst",
+                "/cache/updates/0.7.0/kavverna-x86_64.pkg.tar.zst.minisig",
+                "0.7.0",
+            ]
+        );
     }
 
     #[test]

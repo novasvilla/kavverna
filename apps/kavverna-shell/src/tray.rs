@@ -296,14 +296,15 @@ pub fn show_status(showing: StatusIcon) -> bool {
 
 /// Returns at once and keeps asking in the background. Blocking here would hold the interface
 /// back on exactly the session where the panel is still starting, and one attempt would leave
-/// the application running with no way to reach it.
+/// the application running with no way to reach it. Called again after `hide`, it brings the
+/// icon back.
 pub fn show() {
     const ATTEMPTS: u32 = 60;
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(500);
 
-    let icon: TrayIcon = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let filling = std::sync::Arc::clone(&icon);
-    let _ = SHOWN.set(std::sync::Arc::clone(&icon));
+    let filling = std::sync::Arc::clone(
+        SHOWN.get_or_init(|| std::sync::Arc::new(std::sync::Mutex::new(None))),
+    );
 
     std::thread::spawn(move || {
         for attempt in 1..=ATTEMPTS {
@@ -324,6 +325,14 @@ pub fn show() {
             }
         }
     });
+}
+
+/// Takes the icon off the tray while a new version starts, so only one Kavverna shows.
+pub fn hide() {
+    let handle = SHOWN.get().and_then(|icon| icon.lock().ok().and_then(|mut held| held.take()));
+    if let Some(handle) = handle {
+        handle.shutdown().wait();
+    }
 }
 
 #[cfg(test)]

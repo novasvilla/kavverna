@@ -310,9 +310,11 @@ Usage: kavverna-shell [OPTION]
   --page <name>   Open the panel on a page: sound, monitoring, clipboard, tools, energy
   --settings      Open the settings page
   --selftest      Report what this machine offers of what Kavverna relies on, and exit
-  --apply-update <package> <signature> <version>
-                  As root, through pkexec: verify a staged update with the built-in key and
-                  install it with pacman. Exit 0 installed, 2 usage, 3 not root,
+  --apply-update <package> <signature> <version> <previous package>
+                 <previous signature> <previous version>
+                  As root, through pkexec: verify a staged update and the running version's
+                  package with the built-in key, keep the latter in /var/cache/kavverna/rollback
+                  and install the former with pacman. Exit 0 installed, 2 usage, 3 not root,
                   4 not verified, 5 pacman failed, 6 could not copy
   --claude-statusline
                   Claude Code's status line command: keeps the allowance from the status

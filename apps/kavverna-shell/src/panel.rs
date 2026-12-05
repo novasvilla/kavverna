@@ -994,6 +994,10 @@ fn toggle_from(click: Option<(i32, i32)>) {
     });
 }
 
+pub fn close() {
+    with_panel(|mut panel| panel.as_mut().set_panel_open(false));
+}
+
 pub fn open_hub() {
     with_panel(|mut panel| {
         panel.as_mut().set_showing_settings(false);

@@ -14,7 +14,8 @@ release is the newest, following the redirect rather than calling the GitHub API
 and a plain User-Agent. A newer release is downloaded over HTTPS together with the package of the version
 running now, and both are kept under `$XDG_CACHE_HOME/kavverna/updates/` only if their signatures
 match the key built into Kavverna. Nothing is installed until you press Restart to update and give
-the administrator password; the install verifies the package again as root before pacman runs.
+the administrator password; the install verifies both packages again as root before pacman runs,
+and keeps the running version's package in `/var/cache/kavverna/rollback/` to go back to.
 The versions that failed to start and the time of the last check are kept in
 `$XDG_STATE_HOME/kavverna/updates.json`.
 

@@ -1,13 +1,16 @@
-//! `kavverna-shell --apply-update <package> <signature> <version>`, run as root through pkexec.
+//! `kavverna-shell --apply-update <package> <signature> <version> <previous package>
+//! <previous signature> <previous version>`, run as root through pkexec by the version running.
 //!
 //! The staged files belong to the user, who could swap one between the check and pacman, and
 //! pacman's LocalFileSigLevel here is Optional, so it would not notice. Root therefore copies
-//! both into a directory only root can write, verifies the copy with the key built into this
-//! binary, and installs that copy. Nothing here touches Qt, the bus or the settings.
+//! them into a directory only root can write, verifies the copies with the key built into this
+//! binary, keeps the previous package where only root can reach it, and installs the new copy.
+//! Going back is plain pacman on that kept package, so a new binary that cannot even start is
+//! no obstacle. Nothing here touches Qt, the bus or the settings.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,9 +19,11 @@ use updates::staging::{self, MAX_PACKAGE_BYTES, MAX_SIGNATURE_BYTES};
 
 pub const FLAG: &str = "--apply-update";
 pub const PUBLIC_KEY: &str = include_str!("../../../packaging/kavverna.pub");
-const WORK_ROOT: &str = "/var/cache";
+pub const WORK_ROOT: &str = "/var/cache";
 const PACMAN: &str = "/usr/bin/pacman";
 const PACKAGE_NAME: &str = "kavverna-x86_64.pkg.tar.zst";
+const ARGUMENTS: &str =
+    "<package> <signature> <version> <previous package> <previous signature> <previous version>";
 
 /// The exit code is the whole answer the unprivileged side gets. None of these is 126 or 127,
 /// which pkexec keeps for a dismissed prompt and a refused authorisation.
@@ -65,12 +70,15 @@ pub fn apply(
     public_key: &str,
     pacman: &mut dyn FnMut(&Path) -> io::Result<std::process::ExitStatus>,
 ) -> Applied {
-    let [package, signature, version] = arguments else {
-        eprintln!("usage: kavverna-shell {FLAG} <package> <signature> <version>");
+    let [package, signature, version, previous, previous_signature, previous_version] = arguments
+    else {
+        eprintln!("usage: kavverna-shell {FLAG} {ARGUMENTS}");
         return Applied::Usage;
     };
-    let Some(version) = Version::parse(version) else {
-        eprintln!("not a version: {version}");
+    let (Some(version), Some(previous_version)) =
+        (Version::parse(version), Version::parse(previous_version))
+    else {
+        eprintln!("not a version: {version} or {previous_version}");
         return Applied::Usage;
     };
     if euid != 0 {
@@ -84,19 +92,32 @@ pub fn apply(
             return Applied::Disk;
         }
     };
-    let package_copy = work.0.join(PACKAGE_NAME);
-    let signature_copy = staging::signature_of(&package_copy);
-    let copied = copy_capped(Path::new(package), &package_copy, MAX_PACKAGE_BYTES)
-        .and_then(|()| copy_capped(Path::new(signature), &signature_copy, MAX_SIGNATURE_BYTES));
+    let new = work.0.join(PACKAGE_NAME);
+    let old = work.0.join(format!("previous-{PACKAGE_NAME}"));
+    let copied = [(package, signature, &new), (previous, previous_signature, &old)]
+        .into_iter()
+        .try_for_each(|(package, signature, copy)| {
+            copy_capped(Path::new(package), copy, MAX_PACKAGE_BYTES).and_then(|()| {
+                copy_capped(Path::new(signature), &staging::signature_of(copy), MAX_SIGNATURE_BYTES)
+            })
+        });
     if let Err(err) = copied {
         eprintln!("could not copy the update: {err}");
         return Applied::Disk;
     }
-    if let Err(err) = staging::verify(&package_copy, &signature_copy, version, public_key) {
-        eprintln!("refused: {err}");
-        return Applied::Unverified;
+    // Without a package to go back to there is no update: a release that fails to start would
+    // leave nothing to roll back with.
+    for (copy, version) in [(&new, version), (&old, previous_version)] {
+        if let Err(err) = staging::verify(copy, &staging::signature_of(copy), version, public_key) {
+            eprintln!("refused: {err}");
+            return Applied::Unverified;
+        }
     }
-    match pacman(&package_copy) {
+    if let Err(err) = keep_for_rollback(&old, work_root, previous_version) {
+        eprintln!("could not keep the package to go back to: {err}");
+        return Applied::Disk;
+    }
+    match pacman(&new) {
         Ok(status) if status.success() => Applied::Installed,
         Ok(status) => {
             eprintln!("pacman failed: {status}");
@@ -107,6 +128,36 @@ pub fn apply(
             Applied::PacmanFailed
         }
     }
+}
+
+/// Where the verified package of the version being replaced waits, root-owned, so going back
+/// needs nothing from the new binary and nothing a same-user process could swap.
+pub fn rollback_package(work_root: &Path, version: Version) -> PathBuf {
+    work_root.join("kavverna/rollback").join(format!("rollback-{version}.pkg.tar.zst"))
+}
+
+/// Only the latest is kept. A link where a directory belongs is refused rather than followed.
+fn keep_for_rollback(verified: &Path, work_root: &Path, version: Version) -> io::Result<()> {
+    let target = rollback_package(work_root, version);
+    let dir = target.parent().ok_or_else(|| io::Error::other("no rollback directory"))?;
+    for level in [dir.parent().unwrap_or(dir), dir] {
+        match fs::symlink_metadata(level) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(io::Error::other(format!("{} is not a directory", level.display())));
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                DirBuilder::new().mode(0o700).create(level)?;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    for entry in fs::read_dir(dir)?.flatten() {
+        fs::remove_file(entry.path())?;
+    }
+    fs::rename(verified, &target)?;
+    File::open(dir)?.sync_all()
 }
 
 /// Removed on every way out, verified or not.
@@ -154,43 +205,73 @@ mod tests {
     use super::*;
     use minisign::KeyPair;
     use std::io::Cursor;
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::ExitStatusExt;
 
-    struct Release {
-        dir: tempfile::TempDir,
-        work_root: tempfile::TempDir,
-        key: String,
+    struct Signed {
         package: PathBuf,
         signature: PathBuf,
     }
 
-    fn release(version: &str, bytes: &[u8]) -> Release {
-        let keys = KeyPair::generate_unencrypted_keypair().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let package = dir.path().join(PACKAGE_NAME);
-        let signature = staging::signature_of(&package);
-        fs::write(&package, bytes).unwrap();
-        let comment = format!("kavverna {version} x86_64");
-        let signed =
-            minisign::sign(Some(&keys.pk), &keys.sk, Cursor::new(bytes), Some(&comment), None)
-                .unwrap();
-        fs::write(&signature, signed.into_string()).unwrap();
-        Release {
-            dir,
-            work_root: tempfile::tempdir().unwrap(),
-            key: keys.pk.to_base64(),
-            package,
-            signature,
-        }
+    /// The running 0.7.0 and the new 0.8.0, staged the way the user's cache holds them.
+    struct Release {
+        dir: tempfile::TempDir,
+        work_root: tempfile::TempDir,
+        keys: KeyPair,
+        new: Signed,
+        old: Signed,
     }
 
-    fn arguments(release: &Release, version: &str) -> Vec<String> {
-        vec![
-            release.package.display().to_string(),
-            release.signature.display().to_string(),
-            version.to_owned(),
-        ]
+    fn sign(keys: &KeyPair, version: &str, bytes: &[u8]) -> String {
+        let comment = format!("kavverna {version} x86_64");
+        minisign::sign(Some(&keys.pk), &keys.sk, Cursor::new(bytes), Some(&comment), None)
+            .unwrap()
+            .into_string()
+    }
+
+    fn staged(dir: &Path, keys: &KeyPair, version: &str, bytes: &[u8]) -> Signed {
+        let folder = dir.join(version);
+        fs::create_dir_all(&folder).unwrap();
+        let package = folder.join(PACKAGE_NAME);
+        let signature = staging::signature_of(&package);
+        fs::write(&package, bytes).unwrap();
+        fs::write(&signature, sign(keys, version, bytes)).unwrap();
+        Signed { package, signature }
+    }
+
+    fn release() -> Release {
+        let keys = KeyPair::generate_unencrypted_keypair().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let new = staged(dir.path(), &keys, "0.8.0", b"new package");
+        let old = staged(dir.path(), &keys, "0.7.0", b"old package");
+        Release { dir, work_root: tempfile::tempdir().unwrap(), keys, new, old }
+    }
+
+    impl Release {
+        fn key(&self) -> String {
+            self.keys.pk.to_base64()
+        }
+
+        fn arguments(&self, version: &str, previous_version: &str) -> Vec<String> {
+            vec![
+                self.new.package.display().to_string(),
+                self.new.signature.display().to_string(),
+                version.to_owned(),
+                self.old.package.display().to_string(),
+                self.old.signature.display().to_string(),
+                previous_version.to_owned(),
+            ]
+        }
+
+        fn kept(&self) -> PathBuf {
+            rollback_package(self.work_root.path(), Version::parse("0.7.0").unwrap())
+        }
+
+        fn no_work_left(&self) -> bool {
+            fs::read_dir(self.work_root.path())
+                .unwrap()
+                .flatten()
+                .all(|entry| !entry.file_name().to_string_lossy().starts_with("kavverna-update-"))
+        }
     }
 
     /// Records what pacman was handed and what the copy held at that moment.
@@ -209,11 +290,8 @@ mod tests {
     }
 
     fn run(release: &Release, arguments: &[String], euid: u32, pacman: &mut Pacman) -> Applied {
-        apply(arguments, euid, release.work_root.path(), &release.key, &mut |p| pacman.run(p))
-    }
-
-    fn work_root_is_empty(release: &Release) -> bool {
-        fs::read_dir(release.work_root.path()).unwrap().next().is_none()
+        let key = release.key();
+        apply(arguments, euid, release.work_root.path(), &key, &mut |p| pacman.run(p))
     }
 
     #[test]
@@ -227,115 +305,173 @@ mod tests {
 
     #[test]
     fn a_verified_copy_in_a_private_directory_is_what_pacman_installs() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let mut pacman = Pacman::default();
 
-        let applied = run(&release, &arguments(&release, "0.8.0"), 0, &mut pacman);
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
 
         assert_eq!(applied, Applied::Installed);
         let [(installed, bytes, mode)] = pacman.installed.as_slice() else {
             panic!("{:?}", pacman.installed);
         };
         assert!(installed.starts_with(release.work_root.path()), "{}", installed.display());
-        assert_ne!(installed, &release.package);
+        assert_ne!(installed, &release.new.package);
         assert_eq!(bytes, b"new package");
         assert_eq!(*mode, 0o700);
-        assert!(work_root_is_empty(&release), "the copy is cleaned up");
+        assert!(release.no_work_left(), "the copy is cleaned up");
+    }
+
+    #[test]
+    fn the_verified_previous_package_is_kept_where_only_root_reaches_it() {
+        let release = release();
+        let mut pacman = Pacman::default();
+        let stale = rollback_package(release.work_root.path(), Version::parse("0.6.0").unwrap());
+        fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        fs::write(&stale, b"older").unwrap();
+
+        run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+
+        assert_eq!(fs::read(release.kept()).unwrap(), b"old package");
+        assert!(!stale.exists(), "only the latest is kept");
+        let dir = release.kept().parent().unwrap().to_owned();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(!release.kept().starts_with(release.dir.path()));
+    }
+
+    #[test]
+    fn no_package_to_go_back_to_means_no_update() {
+        let release = release();
+        fs::write(&release.old.package, b"swapped old package").unwrap();
+        let mut pacman = Pacman::default();
+
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+
+        assert_eq!(applied, Applied::Unverified);
+        assert!(pacman.installed.is_empty());
+        assert!(!release.kept().exists());
+        assert!(release.no_work_left());
+    }
+
+    #[test]
+    fn a_previous_package_signed_for_another_version_means_no_update() {
+        let release = release();
+        let mut pacman = Pacman::default();
+
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.1"), 0, &mut pacman);
+
+        assert_eq!(applied, Applied::Unverified);
+        assert!(pacman.installed.is_empty());
+        assert!(!release.kept().exists());
+    }
+
+    #[test]
+    fn a_link_where_the_rollback_folder_belongs_is_not_followed() {
+        let release = release();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), release.work_root.path().join("kavverna"))
+            .unwrap();
+        let mut pacman = Pacman::default();
+
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+
+        assert_eq!(applied, Applied::Disk);
+        assert!(pacman.installed.is_empty());
+        assert!(fs::read_dir(elsewhere.path()).unwrap().next().is_none());
     }
 
     #[test]
     fn anyone_but_root_is_refused_before_anything_is_copied() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let mut pacman = Pacman::default();
 
-        assert_eq!(
-            run(&release, &arguments(&release, "0.8.0"), 1000, &mut pacman),
-            Applied::NotRoot
-        );
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 1000, &mut pacman);
+        assert_eq!(applied, Applied::NotRoot);
         assert!(pacman.installed.is_empty());
-        assert!(work_root_is_empty(&release));
+        assert!(fs::read_dir(release.work_root.path()).unwrap().next().is_none());
     }
 
     #[test]
     fn missing_or_malformed_arguments_are_a_usage_error() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let mut pacman = Pacman::default();
-        let mut wrong_version = arguments(&release, "0.8.0");
-        wrong_version[2] = "latest".into();
+        let all = release.arguments("0.8.0", "0.7.0");
 
         assert_eq!(run(&release, &[], 0, &mut pacman), Applied::Usage);
+        assert_eq!(run(&release, &all[..3], 0, &mut pacman), Applied::Usage);
         assert_eq!(
-            run(&release, &arguments(&release, "0.8.0")[..2], 0, &mut pacman),
+            run(&release, &release.arguments("latest", "0.7.0"), 0, &mut pacman),
             Applied::Usage
         );
-        assert_eq!(run(&release, &wrong_version, 0, &mut pacman), Applied::Usage);
+        assert_eq!(
+            run(&release, &release.arguments("0.8.0", "previous"), 0, &mut pacman),
+            Applied::Usage
+        );
         assert!(pacman.installed.is_empty());
     }
 
     #[test]
     fn a_package_changed_after_staging_is_never_installed() {
-        let release = release("0.8.0", b"new package");
-        fs::write(&release.package, b"swapped package").unwrap();
+        let release = release();
+        fs::write(&release.new.package, b"swapped package").unwrap();
         let mut pacman = Pacman::default();
 
-        assert_eq!(
-            run(&release, &arguments(&release, "0.8.0"), 0, &mut pacman),
-            Applied::Unverified
-        );
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+        assert_eq!(applied, Applied::Unverified);
         assert!(pacman.installed.is_empty());
-        assert!(work_root_is_empty(&release));
+        assert!(release.no_work_left());
     }
 
     #[test]
     fn a_signature_for_another_version_is_never_installed() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let mut pacman = Pacman::default();
 
-        assert_eq!(
-            run(&release, &arguments(&release, "0.9.0"), 0, &mut pacman),
-            Applied::Unverified
-        );
+        let applied = run(&release, &release.arguments("0.9.0", "0.7.0"), 0, &mut pacman);
+        assert_eq!(applied, Applied::Unverified);
         assert!(pacman.installed.is_empty());
     }
 
     #[test]
     fn a_signature_from_another_key_is_never_installed() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let other = KeyPair::generate_unencrypted_keypair().unwrap().pk.to_base64();
         let mut pacman = Pacman::default();
 
-        let applied =
-            apply(&arguments(&release, "0.8.0"), 0, release.work_root.path(), &other, &mut |p| {
-                pacman.run(p)
-            });
+        let applied = apply(
+            &release.arguments("0.8.0", "0.7.0"),
+            0,
+            release.work_root.path(),
+            &other,
+            &mut |p| pacman.run(p),
+        );
         assert_eq!(applied, Applied::Unverified);
         assert!(pacman.installed.is_empty());
     }
 
     #[test]
     fn a_link_in_place_of_the_package_is_not_followed() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let real = release.dir.path().join("real");
-        fs::rename(&release.package, &real).unwrap();
-        std::os::unix::fs::symlink(&real, &release.package).unwrap();
+        fs::rename(&release.new.package, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &release.new.package).unwrap();
         let mut pacman = Pacman::default();
 
-        assert_eq!(run(&release, &arguments(&release, "0.8.0"), 0, &mut pacman), Applied::Disk);
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+        assert_eq!(applied, Applied::Disk);
         assert!(pacman.installed.is_empty());
-        assert!(work_root_is_empty(&release));
+        assert!(release.no_work_left());
     }
 
     #[test]
     fn a_pacman_failure_is_its_own_answer_and_still_cleans_up() {
-        let release = release("0.8.0", b"new package");
+        let release = release();
         let mut pacman = Pacman { exit: 1, ..Pacman::default() };
 
-        assert_eq!(
-            run(&release, &arguments(&release, "0.8.0"), 0, &mut pacman),
-            Applied::PacmanFailed
-        );
+        let applied = run(&release, &release.arguments("0.8.0", "0.7.0"), 0, &mut pacman);
+        assert_eq!(applied, Applied::PacmanFailed);
         assert_eq!(pacman.installed.len(), 1);
-        assert!(work_root_is_empty(&release));
+        assert!(release.no_work_left());
     }
 
     #[test]
