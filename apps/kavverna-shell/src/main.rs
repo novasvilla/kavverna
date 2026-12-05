@@ -4,6 +4,7 @@
 //! shared without a mutex, and nothing reaches QML except through `CxxQtThread::queue`. The
 //! `*_state` modules hold what a feature last published; the `*_view` modules push it across.
 
+mod actions;
 mod agent_usage_state;
 mod agent_usage_view;
 mod app_icon;
