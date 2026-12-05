@@ -375,6 +375,12 @@ the mixer already in the same app). Not committed; each item gets its own decisi
   group; badges for live-capable and translation. More engines than Whisper: NVIDIA Parakeet TDT
   0.6B v3 and Canary 1B v2 (25 European languages, faster), Qwen3-ASR; whisper.cpp 1.9.5 already
   ships a Parakeet runtime, to check before choosing.
+- **A newer whisper.cpp**: `whisper-rs` 0.16.0 (the latest published, bundling whisper.cpp 1.8.3)
+  lags upstream. Either build a newer whisper.cpp through the `-sys` crate or wait for the
+  bindings; measure turbo on the author's card before and after (as in P0.2) and ship it in a
+  `0.7.x` that arrives through self-update. Asked by the author: "can other versions be newer?"
+- **Model updates**: none needed while Whisper large-v3-turbo stays OpenAI's latest; newer
+  families (Parakeet, Canary, Qwen3-ASR) come through the catalogue item above.
 - **Languages**: several preferred languages instead of one plus Automatic; a translate-to-English
   switch (Whisper's translate task).
 - **Microphone picker** in the dictation settings.
@@ -405,6 +411,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: the author chose to adopt every model found and keep the four; a newer
+  whisper.cpp is noted under Next version.
 - 2026-12-05 evening: P3.4, models already on disk in other apps' folders are adopted, not
   downloaded; goes in `v0.7.0`.
 - 2026-12-05 evening: D19, file transcription moves to `v0.7.1`, which proves self-update.
