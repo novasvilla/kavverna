@@ -47,6 +47,10 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
 - **D14. Updates are staged and announced.** With updates switched on, Kavverna downloads and
   verifies a new release in the background and shows "Restart to update"; it never applies
   one in the middle of a dictation.
+- **D15. More tools on the panel's Tools page**, chosen by the author: quick toggles, file
+  transcription, and a shortcut guide shown as a centred overlay in the style of Omarchy, opened
+  with `Meta+K`.
+- **D16. D-Bus answers stay as they are** for a switched-off or removed utility: no new error.
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -285,6 +289,16 @@ locality). P1 already takes the parts dictation needs.
 | 6 | Qt-free logic out of the Qt crate | process_state.rs, process_view.rs, clipboard_view.rs | Ranking, text and JSON only need `crate::panel`; CI clippy skips the shell | Worth exploring |
 | 7 | ydotool out of keep-awake | mouse_jiggle.rs | Dictation would depend on keep-awake or duplicate input synthesis | Promoted by D4 |
 
+## 3b. Tools page additions (D15)
+
+- [ ] T1. Quick toggles: dark mode, lock screen, screens off, night light, eject removable
+      disks; each a KDE D-Bus call, a row of icon buttons on the Tools page.
+- [ ] T2. Transcribe a file: drop or pick a video or audio file, get plain text or `.srt`/`.vtt`
+      with timestamps from the same Whisper engine; decoder chosen within D4 when it is built.
+- [ ] T3. Shortcut guide: `Meta+K` opens a centred overlay (layer surface, keyboard focus on
+      demand, Esc closes) listing every global shortcut KGlobalAccel knows, grouped by component,
+      with search; styled like the dictation pill and the panel.
+
 ## 4. Release
 
 Once dictation, self-update and the architecture work have been validated by hand on the
@@ -318,6 +332,9 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05: the author chose more tools for the Tools page (D15: quick toggles, file
+  transcription, a Meta+K shortcut guide in Omarchy's style) and unchanged D-Bus answers (D16);
+  architecture plan written: 2026-12-05-architecture.md.
 - 2026-12-05: the author wants the finished work installed from the published release for a real
   test; self-update needs a second release to be tested (R5).
 - 2026-12-05: the author chose pacman for self-update (D13) and staged updates with a notice
