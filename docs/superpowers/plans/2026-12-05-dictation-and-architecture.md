@@ -40,6 +40,8 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   window, above the panel: torch mark burning with the voice, live words (settled solid,
   tentative faded), elapsed time; it grows to three lines and then scrolls. Built straight in the
   app, no separate mockup round.
+- **D12. The dictation key is `Meta+H`.** Any `Alt` chord reaches a terminal as Esc when
+  Kavverna is not running to grab it, and Esc interrupts a coding agent; `Meta` chords do not.
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -57,8 +59,7 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   video memory while idle. Vulkan load times to be measured.
 - **C3. One key, two gestures.** Hold to talk, release to paste; a short tap starts hands-free
   dictation and a second tap ends it. KGlobalAccel reports press, repeat and release (seen
-  live with busctl), so it is a normal KDE shortcut. Default `Ctrl+Alt+D`, checked against
-  existing bindings first.
+  live with busctl), so it is a normal KDE shortcut. Default `Meta+H` (D12).
 - **C4. Paste where dictation started.** The window that had focus at the start is refocused
   through a KWin script before the paste (proved in P0.6), so clicking elsewhere while speaking
   does not misplace the text. If that window has closed, the text stays in the clipboard and the
@@ -265,6 +266,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: the author chose `Meta+H` for dictation (D12).
 - 2026-12-05: dictation core done (8 tasks, reviewed). Part 3's wiring consolidation (A1) moves
   after dictation reaches the app, so the author can dictate sooner; dictation is wired with
   today's per-utility pattern and A1 absorbs it. Plan: 2026-12-05-dictation-in-the-app.md.
