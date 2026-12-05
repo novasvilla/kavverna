@@ -42,6 +42,11 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   app, no separate mockup round.
 - **D12. The dictation key is `Meta+H`.** Any `Alt` chord reaches a terminal as Esc when
   Kavverna is not running to grab it, and Esc interrupts a coding agent; `Meta` chords do not.
+- **D13. Self-update goes through pacman.** pacman stays the record of what is installed; each
+  update, and each rollback, asks for the administrator password through polkit.
+- **D14. Updates are staged and announced.** With updates switched on, Kavverna downloads and
+  verifies a new release in the background and shows "Restart to update"; it never applies
+  one in the middle of a dictation.
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -86,11 +91,16 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
 - **C11. Bounded live window.** The live preview re-decodes at most the last ~25 s that are not
   yet settled; settled text is kept and not re-decoded. Cost stays flat in long hands-free
   dictation.
-- **C12. Self-update installs into user space, never over pacman's files.** Updates go to
-  `$XDG_DATA_HOME/kavverna/releases/<version>/`; the packaged binary is the launcher and last
-  fallback. Releases are signed with an ed25519 key whose public half is built into the app. A
-  version must reach healthy (tray registered, panel loaded) to be kept; two failed starts send
-  it back to the previous one and mark it bad. Provisional until its design pass.
+- **C12. How a pacman update applies and rolls back.** It applies when the person presses
+  "Restart to update" (one password prompt), never on its own at login, so no polkit dialog
+  appears unasked. The running old version installs the new package with
+  `pkexec pacman -U`, releases the single-instance name, starts the new binary and watches it:
+  if it exits or has not reported healthy (tray registered, panel loaded) within about 60 s,
+  the old version reinstalls the previous package (a second prompt), restarts itself and marks
+  the failed version so it is never offered again. Both packages, the new one and the one
+  currently installed, are downloaded from the GitHub release and verified before anything is
+  applied. Releases carry an ed25519 signature made in CI; the public key is built into the app.
+  Only a pacman install of Kavverna offers updates; a hand-copied binary does not.
 
 ## Measured so far
 
@@ -234,15 +244,20 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 
 ## 2. Self-update
 
-Own design pass first (C12 is provisional), then:
+Decided: D6, D10, D13, D14; how it works: C12. Its own implementation plan, then:
 
-- [ ] U1. Signed release artefacts in CI. Signing key stored in the vault, with a printed
-      recovery copy.
-- [ ] U2. Update check against GitHub releases, behind a setting that is off by default (D10).
-- [ ] U3. Staged install into user space, launcher picks the newest healthy version.
-- [ ] U4. Health mark and automatic rollback after two failed starts; the bad version is never
-      offered again.
-- [ ] U5. Verified by hand: an update applies; a deliberately crashing release rolls back.
+- [ ] U1. Signing: an ed25519 key made by the author's tooling, the private half as a GitHub
+      Actions secret and in the vault (with a printed recovery copy), the public half in the app.
+      The release job signs the package and publishes the signature beside it.
+- [ ] U2. Update check: at most once a day while switched on (off by default, D10), by following
+      the `/releases/latest` redirect to learn the newest tag; no GitHub API, no account.
+- [ ] U3. Staging: download the new package and the currently installed version's package,
+      verify both signatures, keep them under `$XDG_CACHE_HOME/kavverna/updates/`.
+- [ ] U4. Apply and watch: "Restart to update" in the panel and tray; the old process applies
+      with pkexec pacman, supervises the new one, rolls back on failure and remembers bad
+      versions.
+- [ ] U5. Verified by hand on a pacman install: an update applies; a deliberately broken release
+      rolls back; switching updates off stops every request.
 
 ## 3. Architecture improvements
 
@@ -300,6 +315,9 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05: the author chose pacman for self-update (D13) and staged updates with a notice
+  (D14); C12 rewritten for pacman: apply on the button, supervise and roll back from the old
+  process.
 - 2026-12-05: the author asked for long dictation to end on a click or after seconds of silence
   (P4b.3).
 - 2026-12-05: first real use: dictation works (the first failure was a muted microphone); the
