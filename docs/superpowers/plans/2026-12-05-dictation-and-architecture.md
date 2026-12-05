@@ -313,7 +313,7 @@ locality). P1 already takes the parts dictation needs.
 - [x] A1. Gather what a utility wires up in one place inside the shell (candidate 1). Stays
       inside the shell: no registry or trait, since the removed `feature-runtime` crate is not
       coming back.
-- [x] A2. One action table for shortcut, tray and D-Bus, with one rule for "installed"
+- [x] A2. One action table for shortcut and tray (D-Bus answers unchanged, D16), with one rule for "installed"
       (candidate 2, finishing P1.1).
 - [x] A3. Every utility starts and stops with its enable key (candidate 3, finishing P1.2).
 - [x] A4. Done in P1.3 (candidate 7).
