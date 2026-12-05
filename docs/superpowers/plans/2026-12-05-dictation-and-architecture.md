@@ -9,6 +9,19 @@ Master plan for three pieces of work, in the author's order:
 When something changes, it goes into the Replan log at the bottom and the phases are edited to
 match. Nothing here is silently overwritten.
 
+## Status on 2026-12-05, evening
+
+| Objective | Done | Missing |
+|---|---|---|
+| 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
+| 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. | Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update", root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). Waits for A1. Task 5: by hand with two real releases (R4, R5). |
+| 3. Architecture | A3 steps 1-4 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`, agent usage, vitals, process folds and the mixer start and stop with their switches). A4 (synthetic input out of keep-awake). | A3.5-6 (awake loop, auto-clear session watch, clipboard transform, agent usage's stop never stalling; code written, being committed), A3.7-8 (switches in the interface, CLAUDE.md), A1 (pages and wiring in one place, Settings split per section), A2 (one action table, D-Bus answers unchanged per D16), A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
+| 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
+| 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
+
+Order from here: A3.5-8, A1, A2, self-update Task 4, Tools T1-T3, Release. The handoff for a
+fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
+
 ## Why
 
 The author wants to talk to the computer and have the words land in whatever has focus: a
@@ -226,13 +239,13 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 
 ### P4b. Dictation in the panel (asked by the author after first use)
 
-- [ ] P4b.1 Pill redesign after the first try: compact capsule that grows with the words, a real
+- [x] P4b.1 Pill redesign after the first try: compact capsule that grows with the words, a real
       flame flickering like fire in a cave with its light on the pill, clean enter and exit,
       and a muted-microphone state (the author's first test failed silently on a muted mic).
-- [ ] P4b.2 A Dictation card on the panel's Tools page beside the other tools: on/off, state,
+- [x] P4b.2 A Dictation card on the panel's Tools page beside the other tools: on/off, state,
       model in use with a quick switch among installed models and Download for the
       recommended one, language, the `Meta+H` hint, and a link to the full settings section.
-- [ ] P4b.3 Long hands-free dictation ends by itself or by a click: a check button on the pill
+- [x] P4b.3 Long hands-free dictation ends by itself or by a click: a check button on the pill
       finishes and pastes (beside the cancel cross); after N seconds without voice the dictation
       finishes and pastes on its own, hands-free only (a hold ends on release). N is a setting:
       off, 3, 5 or 10 s, default 5, shown in the panel card and in Settings. Voice means the
@@ -250,7 +263,7 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 
 Decided: D6, D10, D13, D14; how it works: C12. Its own implementation plan, then:
 
-- [ ] U1. Signing: an ed25519 key made by the author's tooling, the private half as a GitHub
+- [x] U1. Signing: an ed25519 key made by the author's tooling, the private half as a GitHub
       Actions secret and in the vault (with a printed recovery copy), the public half in the app.
       The release job signs the package and publishes the signature beside it.
 - [ ] U2. Update check: at most once a day while switched on (off by default, D10), by following
@@ -274,7 +287,7 @@ locality). P1 already takes the parts dictation needs.
 - [ ] A2. One action table for shortcut, tray and D-Bus, with one rule for "installed"
       (candidate 2, finishing P1.1).
 - [ ] A3. Every utility starts and stops with its enable key (candidate 3, finishing P1.2).
-- [ ] A4. Done in P1.3 (candidate 7).
+- [x] A4. Done in P1.3 (candidate 7).
 - [ ] A5. Screen geometry and drag shared by panel, shelf and overlay (candidate 4), if the
       overlay needs it.
 - [ ] A6. Candidates 5 and 6, after the above.
@@ -318,6 +331,37 @@ author's machine:
 
 Pushing to `main`, tagging and publishing are asked for at that moment, never assumed.
 
+## Next version (after 0.7)
+
+Taken from a look at Handy, another open-source dictation app, and redone Kavverna's way
+(KDE-native, live words in the pill, paste where dictation started, the clipboard history and
+the mixer already in the same app). Not committed; each item gets its own decision first.
+
+- **Dictation history**: each dictation with its date, copy, favourite, delete, and
+  re-transcribe with another model; optional audio kept for playback, off by default, with a
+  limit and automatic deletion. Kavverna's way: a Dictations view of the clipboard history, so
+  favourites are pins.
+- **Model catalogue, second version**: search; per-language accuracy and speed measured on
+  Kavverna's own benchmark (as in P0.2), not taken from model cards; a "for your languages"
+  group; badges for live-capable and translation. More engines than Whisper: NVIDIA Parakeet TDT
+  0.6B v3 and Canary 1B v2 (25 European languages, faster), Qwen3-ASR; whisper.cpp 1.9.5 already
+  ships a Parakeet runtime, to check before choosing.
+- **Languages**: several preferred languages instead of one plus Automatic; a translate-to-English
+  switch (Whisper's translate task).
+- **Microphone picker** in the dictation settings.
+- **Quieter room while dictating**: lower or mute what is playing and restore it afterwards,
+  through Kavverna's own mixer.
+- **Start and stop sounds**, optional.
+- **Auto-send**: press Enter after the paste, off by default, possibly per application (chat
+  boxes, coding agents in a terminal).
+- **Text clean-up**: remove filler words ("eh", "este", "o sea", "um"), optional trailing space.
+- **Paste method**: paste (today) or type, for applications that block paste; an option to leave
+  the clipboard untouched instead of restoring it.
+- **Shortcut behaviour** setting (hold, toggle or both, today both) and a button that opens the
+  KDE shortcut for rebinding.
+- **A dedicated dictation window** with sections (general, history, models, advanced), tooltips
+  on an info icon for every explanation; the panel card stays as the quick view.
+
 ## Ideas, not committed
 
 Transcribing video and audio files to `.srt`, `.vtt` or text with timestamps (from the shelf or
@@ -332,6 +376,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: status table added at the top; Next version section from a look at Handy.
 - 2026-12-05: the author chose more tools for the Tools page (D15: quick toggles, file
   transcription, a Meta+K shortcut guide in Omarchy's style) and unchanged D-Bus answers (D16);
   architecture plan written: 2026-12-05-architecture.md.
