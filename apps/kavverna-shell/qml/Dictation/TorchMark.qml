@@ -81,13 +81,15 @@ Item {
         property color baseColour
 
         readonly property real t: torch.time
-        readonly property real tipX: torch.baseX + tongue.half * 1.1 * torch.wave(tongue.t * 1.1, tongue.seed)
+        readonly property real tipX: torch.baseX + tongue.half * 0.8 * torch.wave(tongue.t * 1.1, tongue.seed)
         readonly property real tipY: torch.baseY - tongue.tall
         readonly property real leftEdge: torch.baseX - tongue.half
         readonly property real rightEdge: torch.baseX + tongue.half
         readonly property real belly: torch.baseY - tongue.half
-        readonly property real lickRight: tongue.half * 0.7 * torch.wave(tongue.t * 1.6, tongue.seed + 3)
-        readonly property real lickLeft: tongue.half * 0.7 * torch.wave(tongue.t * 1.4, tongue.seed + 5)
+        // Both sides lean together and stay apart by a spread that never reaches zero: two
+        // licks moving on their own crossed near the tip and pinched it off into a loose wisp.
+        readonly property real lean: tongue.half * 0.5 * torch.wave(tongue.t * 1.5, tongue.seed + 3)
+        readonly property real spread: tongue.half * (0.3 + 0.12 * torch.wave(tongue.t * 1.3, tongue.seed + 5))
 
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
@@ -106,9 +108,9 @@ Item {
             startY: tongue.tipY
 
             PathCubic {
-                control1X: tongue.tipX + tongue.half * 0.1 + tongue.lickRight
+                control1X: tongue.tipX + tongue.spread + tongue.lean
                 control1Y: tongue.tipY + tongue.tall * 0.42
-                control2X: tongue.rightEdge + tongue.lickRight * 0.4
+                control2X: tongue.rightEdge + tongue.lean * 0.4
                 control2Y: tongue.belly - tongue.tall * 0.28
                 x: tongue.rightEdge
                 y: tongue.belly
@@ -123,9 +125,9 @@ Item {
                 y: tongue.belly
             }
             PathCubic {
-                control1X: tongue.leftEdge + tongue.lickLeft * 0.4
+                control1X: tongue.leftEdge + tongue.lean * 0.4
                 control1Y: tongue.belly - tongue.tall * 0.28
-                control2X: tongue.tipX - tongue.half * 0.1 + tongue.lickLeft
+                control2X: tongue.tipX - tongue.spread + tongue.lean
                 control2Y: tongue.tipY + tongue.tall * 0.42
                 x: tongue.tipX
                 y: tongue.tipY
