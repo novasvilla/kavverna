@@ -31,8 +31,8 @@ pub fn start(wants: AwakeWants) -> Option<Running> {
     Running::spawn("kavverna-awake", stop, move || run(wants, commands))
 }
 
-/// Dropping the sender ends the loop, which releases the hold without writing it down, so a
-/// restart with keep awake on still restores it.
+/// Dropping the sender ends the loop, which releases the hold without writing it down, so the
+/// next launch with keep awake on still restores it.
 fn stop() {
     command::publish(None);
     awake_state::set_hold(false, None);

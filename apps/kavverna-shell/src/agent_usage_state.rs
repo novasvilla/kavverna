@@ -128,11 +128,26 @@ fn run(requests: Receiver<Request>, started: u64, on_change: impl Fn()) {
 /// is dropped when the reader has gone.
 fn ask_aside(started: u64, ask: impl FnOnce() -> Result<ClaudeAnswer, AskError> + Send + 'static) {
     let spawned = std::thread::Builder::new().name("kavverna-ask".to_owned()).spawn(move || {
-        send(Request::Asked { started, outcome: ask() });
+        let mut reply = Reply { started, outcome: None };
+        reply.outcome = Some(ask());
     });
     if let Err(err) = spawned {
         tracing::error!(%err, "could not ask Claude Code");
         send(Request::Asked { started, outcome: Err(AskError::Unreachable) });
+    }
+}
+
+/// Sent as it drops, so an ask that panics still clears the reader's wait instead of leaving
+/// Claude Code never asked again.
+struct Reply {
+    started: u64,
+    outcome: Option<Result<ClaudeAnswer, AskError>>,
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        let outcome = self.outcome.take().unwrap_or(Err(AskError::Unreachable));
+        send(Request::Asked { started: self.started, outcome });
     }
 }
 
@@ -441,6 +456,22 @@ mod tests {
 
         assert!(stopping.elapsed() < Duration::from_secs(1), "took {:?}", stopping.elapsed());
         assert!(!send(Request::Read));
+    }
+
+    #[test]
+    fn an_ask_that_panics_still_reports_back() {
+        let _one_reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (sender, requests) = std::sync::mpsc::channel();
+        *REQUESTS.lock().unwrap() = Some(sender);
+
+        ask_aside(7, || panic!("Claude Code ask failed"));
+
+        let reported = requests.recv_timeout(Duration::from_secs(5));
+        *REQUESTS.lock().unwrap() = None;
+        assert!(matches!(
+            reported,
+            Ok(Request::Asked { started: 7, outcome: Err(AskError::Unreachable) })
+        ));
     }
 
     #[test]
