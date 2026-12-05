@@ -47,181 +47,19 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
-    Section {
+    PanelSettings {
         theme: page.theme
-        title: "PANEL"
-        detail: "Where it opens, whether it floats over everything"
-        spacing: page.theme.pad
+        hub: page.hub
         open: page.openSection === "PANEL"
         onToggled: page.openSection = open ? "" : "PANEL"
-
-        ChoiceRow {
-            theme: page.theme
-            title: "Where the panel opens"
-            detail: "By the icon follows the tray, wherever its bar lives. Where I left it "
-                    + "keeps the spot the panel was dragged to, one per screen."
-            choices: [
-                { label: "By the tray icon", value: 0 },
-                { label: "Where I left it", value: 1 },
-                { label: "Bottom right", value: 2 }
-            ]
-            current: page.hub.placement
-            onPicked: (value) => page.hub.choose_placement(value, Window.width, Window.height)
-        }
-
-        SettingRow {
-            theme: page.theme
-            title: "Stay above every window"
-            detail: "On, the panel floats over everything, fullscreen included. Off, it sits with ordinary panels, fullscreen applications cover it, and it closes once another window takes the focus."
-            on: page.hub.panel_on_top
-            onToggled: (value) => page.hub.choose_panel_on_top(value)
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: "Drag the panel by its header to move it."
-            font.pixelSize: page.theme.textBody
-            color: page.theme.secondaryText
-            wrapMode: Text.WordWrap
-        }
     }
 
-    Section {
+    AppearanceSettings {
         theme: page.theme
-        title: "APPEARANCE"
-        detail: "Theme and light or dark"
-        spacing: page.theme.pad
+        hub: page.hub
+        shows: page.shows
         open: page.openSection === "APPEARANCE"
         onToggled: page.openSection = open ? "" : "APPEARANCE"
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: page.theme.gapSnug
-            visible: page.shows("themes")
-
-            Label {
-                text: "Theme"
-                font.pixelSize: page.theme.textStrong
-                font.bold: true
-                color: page.theme.primaryText
-            }
-
-            Repeater {
-                model: [
-                    { id: "torch", label: "Torch",
-                      line: "The cavern as it has always been, lit warm." },
-                    { id: "tide", label: "Tide",
-                      line: "The cave flooded: deep blue water, a cold bright flame." },
-                    { id: "ember", label: "Ember",
-                      line: "The cave burning down: red heat, clay in daylight." }
-                ]
-
-                delegate: Pressable {
-                    id: themeRow
-                    required property var modelData
-                    readonly property bool current: page.hub.theme_name === modelData.id
-                    readonly property var shade:
-                        page.theme.palettes[modelData.id][page.theme.dark ? "dark" : "light"]
-
-                    Layout.fillWidth: true
-                    theme: page.theme
-                    text: modelData.label
-
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checkable: true
-                    Accessible.checked: themeRow.current
-                    Accessible.description: modelData.line
-
-                    onClicked: page.hub.choose_theme(themeRow.modelData.id)
-
-                    contentItem: RowLayout {
-                        spacing: page.theme.gapSnug
-
-                        RadioMark {
-                            theme: page.theme
-                            chosen: themeRow.current
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            Label {
-                                text: themeRow.modelData.label
-                                font.pixelSize: page.theme.textBody
-                                font.bold: themeRow.current
-                                color: page.theme.primaryText
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: themeRow.modelData.line
-                                font.pixelSize: page.theme.textSmall
-                                color: page.theme.secondaryText
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-
-                        Row {
-                            spacing: page.theme.gapTight
-
-                            Repeater {
-                                model: [themeRow.shade.accent, themeRow.shade.surface,
-                                        themeRow.shade.primaryText]
-
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    width: 14
-                                    height: 14
-                                    radius: 4
-                                    color: modelData
-                                    border.width: 1
-                                    border.color: page.theme.hairline
-                                }
-                            }
-
-                            // An inside joke living on the blue theme; the text stays exactly as
-                            // it is. Drawn in the window because a ToolTip popup is unreliable
-                            // over a layer surface, and inside this plain Row so the RowLayout
-                            // around it does not try to lay the bubble out as a cell.
-                            Rectangle {
-                                visible: themeRow.modelData.id === "tide" && themeRow.hovered
-                                anchors.bottom: parent.top
-                                anchors.bottomMargin: 2
-                                anchors.right: parent.right
-                                width: quip.implicitWidth + 16
-                                height: quip.implicitHeight + 10
-                                radius: page.theme.radiusSmall
-                                color: page.theme.surface
-                                border.width: 1
-                                border.color: page.theme.hairline
-
-                                Label {
-                                    id: quip
-                                    anchors.centerIn: parent
-                                    text: "Ian P. Mode ;-)"
-                                    font.pixelSize: page.theme.textSmall
-                                    color: page.theme.primaryText
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        ChoiceRow {
-            theme: page.theme
-            title: "Appearance"
-            detail: "Follow the desktop, or pick a side."
-            choices: [
-                { label: "Follow", value: 0 },
-                { label: "Dark", value: 1 },
-                { label: "Light", value: 2 }
-            ]
-            current: page.hub.appearance
-            onPicked: (value) => page.hub.choose_appearance(value)
-        }
     }
 
     FeaturesCard {
@@ -1206,80 +1044,10 @@ ColumnLayout {
         }
     }
 
-    Section {
+    AboutSettings {
         theme: page.theme
-        title: "ABOUT"
-        detail: "Version, where the settings live, what this machine offers"
-        spacing: page.theme.gap
+        hub: page.hub
         open: page.openSection === "ABOUT"
         onToggled: page.openSection = open ? "" : "ABOUT"
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: page.theme.gap
-
-            Label {
-                text: "Kavverna"
-                font.pixelSize: page.theme.textStrong
-                font.bold: true
-                color: page.theme.primaryText
-            }
-
-            Label {
-                text: page.hub.version
-                font.pixelSize: page.theme.textBody
-                color: page.theme.mutedText
-            }
-
-            Item { Layout.fillWidth: true }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: "One tray icon for the utilities a Linux desktop is missing. Everything "
-                  + "runs on this machine, with no account and nothing sent anywhere."
-            font.pixelSize: page.theme.textBody
-            color: page.theme.secondaryText
-            wrapMode: Text.WordWrap
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: "Inspired by Vorssaint for macOS. Written from scratch in Rust, not "
-                  + "ported from it."
-            font.pixelSize: page.theme.textBody
-            color: page.theme.secondaryText
-            wrapMode: Text.WordWrap
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: page.theme.gapSnug
-
-            Repeater {
-                model: [
-                    { label: "Repository", url: "https://github.com/novasvilla/kavverna" },
-                    { label: "Issues",
-                      url: "https://github.com/novasvilla/kavverna/issues" },
-                    { label: "Author", url: "https://github.com/novasvilla" }
-                ]
-
-                delegate: PillButton {
-                    required property var modelData
-                    theme: page.theme
-                    Layout.fillWidth: true
-                    text: modelData.label
-                    onClicked: Qt.openUrlExternally(modelData.url)
-                }
-            }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: "GPL-3.0-or-later. Settings at " + page.hub.settings_path
-            font.pixelSize: page.theme.textSmall
-            color: page.theme.mutedText
-            wrapMode: Text.WrapAnywhere
-        }
     }
 }
