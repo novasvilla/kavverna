@@ -32,7 +32,9 @@ mod settings;
 mod shelf_state;
 mod shelf_view;
 mod shortcuts;
+mod switch;
 mod tray;
+mod utilities;
 mod vitals_state;
 mod vitals_view;
 
@@ -133,9 +135,6 @@ fn main() {
             vitals_state::run(std::time::Duration::from_secs(2), vitals_view::publish)
         });
     }
-    if settings::is_installed(Feature::AgentUsage) {
-        std::thread::spawn(|| agent_usage_state::run(agent_usage_view::publish));
-    }
     if settings::is_installed(Feature::SystemMonitor) {
         std::thread::spawn(|| {
             process_state::run(std::time::Duration::from_secs(2), process_view::publish)
@@ -147,6 +146,7 @@ fn main() {
     if settings::is_installed(Feature::Shelf) {
         shelf_state::prepare();
     }
+    utilities::serve();
 
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();

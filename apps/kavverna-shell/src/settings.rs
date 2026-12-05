@@ -2,7 +2,7 @@ use feature_catalog::Feature;
 use keep_awake::{Hold, Scope};
 use preferences::Preferences;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
 
 /// A feature's switch is named once, in the catalogue, so the key that decides whether it runs
 /// and the key the settings page writes cannot drift apart.
@@ -287,6 +287,26 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Acquire)
 }
 
+// Guards nothing but the wait, so a write landing between the check and the sleep is not
+// missed. Never held while taking `STORE`.
+static CHANGES: Mutex<()> = Mutex::new(());
+static CHANGED: Condvar = Condvar::new();
+
+fn changed() {
+    GENERATION.fetch_add(1, Ordering::Release);
+    let _held = CHANGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    CHANGED.notify_all();
+}
+
+/// Blocks until a write has moved the settings past `seen`, and answers where they are now.
+pub fn wait_for_change(seen: u64) -> u64 {
+    let mut held = CHANGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while generation() == seen {
+        held = CHANGED.wait(held).unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+    generation()
+}
+
 /// Several reads under one lock, for a decision that has to see one consistent state. The
 /// closure must not call back into this module, since the lock is held while it runs.
 pub fn read<T>(look: impl FnOnce(&Preferences) -> T) -> T {
@@ -377,7 +397,7 @@ fn update(holds: impl FnOnce(&Preferences) -> bool, change: impl FnOnce(&mut Pre
         return false;
     }
     *guard = Some(candidate);
-    GENERATION.fetch_add(1, Ordering::Release);
+    changed();
     true
 }
 
@@ -501,6 +521,18 @@ mod tests {
             prefs.set_bool(&feature.availability_key(), false);
             assert!(!switched_on_in(&prefs, feature), "{} ran while removed", feature.id());
         }
+    }
+
+    #[test]
+    fn wait_for_change_returns_after_a_write() {
+        let seen = generation();
+        let writer = std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            changed();
+        });
+
+        assert!(wait_for_change(seen) > seen);
+        writer.join().unwrap();
     }
 
     #[test]

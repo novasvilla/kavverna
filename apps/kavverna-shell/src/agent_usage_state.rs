@@ -1,8 +1,9 @@
+use crate::switch::Running;
 use crate::{agent_usage_view, panel};
 use agent_usage::{Agent, AskError, Freshness, Snapshot, Usage, UsageMeter, Window, WindowKind};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read, Write};
-use std::sync::mpsc::{RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -41,21 +42,33 @@ fn send(request: Request) -> bool {
         .unwrap_or(false)
 }
 
-/// Called as the panel opens, and by the view when asked to read again. Does nothing when the
-/// feature is not installed, since then no reader is running.
+/// Called as the panel opens, and by the view when asked to read again. Does nothing while the
+/// utility is switched off, since then no reader is running.
 pub fn wake() {
     send(Request::Read);
 }
 
-/// Owns the one meter for the life of the process, so closed Codex sessions are decoded once
-/// rather than on every reading.
-pub fn run(on_change: impl Fn()) {
+pub fn start() -> Option<Running> {
     let (sender, requests) = std::sync::mpsc::channel();
     if let Ok(mut held) = REQUESTS.lock() {
         *held = Some(sender);
     }
-    tracing::info!("agent usage reader started");
+    Running::spawn("kavverna-agents", stop, || run(requests, agent_usage_view::publish))
+}
 
+/// Dropping the one sender is what wakes the reader, whether it waits on the panel or on a
+/// minute.
+fn stop() {
+    if let Ok(mut held) = REQUESTS.lock() {
+        *held = None;
+    }
+    *lock() = None;
+    agent_usage_view::publish();
+}
+
+/// Owns the one meter while the utility is on, so closed Codex sessions are decoded once rather
+/// than on every reading.
+fn run(requests: Receiver<Request>, on_change: impl Fn()) {
     let mut meter = UsageMeter::new();
     let mut asking = Asking::default();
     let mut due = panel::is_open();
@@ -365,6 +378,17 @@ mod tests {
         assert_eq!(reading["agents"][0]["usage"], "no-reading");
         assert_eq!(reading["agents"][1]["usage"], "totals");
         assert_eq!(reading["agents"][1]["totals"]["replies"], 3);
+    }
+
+    #[test]
+    fn switching_the_reader_off_ends_it_and_forgets_the_reading() {
+        let running = start().expect("the reader starts");
+        assert!(send(Request::Read), "a running reader takes requests");
+
+        drop(running);
+
+        assert!(!send(Request::Read));
+        assert!(latest().is_none());
     }
 
     #[test]
