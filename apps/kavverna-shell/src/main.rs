@@ -10,6 +10,9 @@ mod app_icon;
 mod auto_clear;
 mod awake_loop;
 mod awake_state;
+#[cfg(test)]
+#[path = "../bridges.rs"]
+mod bridges;
 mod clipboard_state;
 mod clipboard_view;
 mod command;

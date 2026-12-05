@@ -3,17 +3,8 @@ use std::path::{Path, PathBuf};
 
 const QML_ROOT: &str = "qml";
 
-const RUST: &[&str] = &[
-    "src/panel.rs",
-    "src/mixer_view.rs",
-    "src/vitals_view.rs",
-    "src/clipboard_view.rs",
-    "src/features_view.rs",
-    "src/shelf_view.rs",
-    "src/agent_usage_view.rs",
-    "src/process_view.rs",
-    "src/dictation_view.rs",
-];
+#[path = "bridges.rs"]
+mod bridges;
 
 /// Found rather than listed. The list used to be written out by hand and a new component was
 /// simply absent from the module, which fails at load with no error naming the file, since a QML
@@ -42,19 +33,21 @@ fn main() {
 
     assert!(!qml.is_empty(), "no QML found under {QML_ROOT}");
 
+    let rust = bridges::bridge_files(Path::new("src"));
+    assert!(!rust.is_empty(), "no bridge found under src");
+
     // The builder only tracks the Rust sources, so without this a QML edit silently keeps the
     // previous interface in the binary. The directories are watched as well as the files, or a
     // component added after the last build would not trigger one.
     for directory in &directories {
         println!("cargo::rerun-if-changed={}", directory.display());
     }
-    for file in qml
-        .iter()
-        .map(|path| path.display().to_string())
-        .chain(RUST.iter().map(|f| (*f).to_owned()))
-    {
-        println!("cargo::rerun-if-changed={file}");
+    for file in qml.iter().chain(&rust) {
+        println!("cargo::rerun-if-changed={}", file.display());
     }
+    // Watching `src` itself would rerun the whole C++ generation on every edit. A new bridge
+    // file is always declared as a module in main.rs, so that is the edit to watch for.
+    println!("cargo::rerun-if-changed=src/main.rs");
 
     // Cargo versions are three numbers. The fourth the release scheme asks for is the build
     // that produced the binary, stamped by CI and zero for anything built by hand.
@@ -63,6 +56,6 @@ fn main() {
     println!("cargo::rustc-env=KAVVERNA_BUILD={build}");
 
     CxxQtBuilder::new_qml_module(QmlModule::new("dev.kavverna.shell").qml_files(&qml))
-        .files(RUST)
+        .files(rust)
         .build();
 }
