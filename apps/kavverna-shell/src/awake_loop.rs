@@ -87,11 +87,19 @@ impl Holding {
     }
 
     fn release_before_stopping(mut self) {
-        let releasing = tokio::time::timeout(RELEASE_DEADLINE, self.keep_awake.release());
-        if self.runtime.block_on(releasing).is_err() {
+        if within(&self.runtime, RELEASE_DEADLINE, self.keep_awake.release()).is_none() {
             tracing::warn!("keep awake release did not answer in time, dropping the connection");
         }
     }
+}
+
+/// The deadline is set inside the runtime, since a tokio timer made outside one panics.
+fn within<T>(
+    runtime: &tokio::runtime::Runtime,
+    deadline: Duration,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    runtime.block_on(async { tokio::time::timeout(deadline, work).await.ok() })
 }
 
 /// Runs on its own thread with a current-thread runtime, so neither Qt's event loop nor
@@ -298,6 +306,14 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn a_release_that_never_answers_is_given_up_on() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+
+        assert_eq!(within(&runtime, Duration::from_millis(20), std::future::pending::<()>()), None);
+        assert_eq!(within(&runtime, RELEASE_DEADLINE, async { 7 }), Some(7));
+    }
 
     #[test]
     fn the_panel_is_given_a_new_second_and_not_a_new_millisecond() {
