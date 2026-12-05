@@ -5,6 +5,7 @@ use dictation::{
     Vocabulary, WhisperRecognizer,
 };
 use feature_catalog::Feature;
+use kde_bridge::windows::WindowRef;
 use preferences::Preferences;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -236,6 +237,8 @@ struct On {
     taking: Option<Taking>,
     engine: Option<(Choice, Engine)>,
     delivery: Delivery,
+    /// Where the person was typing when the dictation started, so the text lands there.
+    target: Option<WindowRef>,
     /// Finding the main card wakes every graphics driver, so it is asked once.
     main_device: Option<Device>,
     shown_until: Option<Instant>,
@@ -249,6 +252,7 @@ impl On {
             taking: None,
             engine: None,
             delivery: Delivery::default(),
+            target: None,
             main_device: None,
             shown_until: None,
         }
@@ -271,7 +275,7 @@ impl On {
                         level: progress.level,
                         silent: progress.silent,
                         elapsed: now.duration_since(taking.started),
-                        output: String::new(),
+                        output: output_of(self.target.as_ref()),
                     },
                     on_change,
                 );
@@ -325,13 +329,18 @@ impl On {
             self.show(Phase::NoModel, SHOWN_LONGER, on_change);
             return;
         };
-        publish(Snapshot { phase: Phase::Loading, ..Snapshot::default() }, on_change);
-        self.delivery.prepare();
+        // Asked before the pill shows: it picks its screen once, as it appears.
+        self.target = self.delivery.active_window();
+        let output = output_of(self.target.as_ref());
+        publish(
+            Snapshot { phase: Phase::Loading, output: output.clone(), ..Snapshot::default() },
+            on_change,
+        );
         let microphone = match Microphone::open(None) {
             Ok(microphone) => microphone,
             Err(err) => return self.failed(&err, on_change),
         };
-        publish(Snapshot { phase: Phase::Listening, ..Snapshot::default() }, on_change);
+        publish(Snapshot { phase: Phase::Listening, output, ..Snapshot::default() }, on_change);
         let language = choice.language.clone();
         let recognizer = match self.engine_for(choice).take() {
             Ok(recognizer) => recognizer,
@@ -353,6 +362,7 @@ impl On {
     }
 
     fn finish(&mut self, events: &Receiver<Event>, on_change: &dyn Fn()) {
+        let target = self.target.take();
         let Some(taking) = self.taking.take() else {
             self.trigger.done();
             return;
@@ -364,7 +374,7 @@ impl On {
             Ok(text) if text.trim().is_empty() => {
                 publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change)
             }
-            Ok(text) => match self.delivery.deliver(&text) {
+            Ok(text) => match self.delivery.deliver(&text, target.as_ref()) {
                 Delivered::Pasted => self.show(Phase::Pasted, SHOWN, on_change),
                 Delivered::Copied => self.show(Phase::Copied, SHOWN, on_change),
                 Delivered::Lost => self.show(Phase::Failed, SHOWN_LONGER, on_change),
@@ -377,6 +387,7 @@ impl On {
     }
 
     fn cancel(&mut self, on_change: &dyn Fn()) {
+        self.target = None;
         if let Some(taking) = self.taking.take() {
             let recognizer = taking.dictation.cancel();
             self.give_back(recognizer);
@@ -434,6 +445,10 @@ impl On {
         };
         Some(Choice { model, vad: vad_in(&dir), device, language })
     }
+}
+
+fn output_of(target: Option<&WindowRef>) -> String {
+    target.map(|target| target.output.clone()).unwrap_or_default()
 }
 
 fn models_dir() -> PathBuf {

@@ -1,12 +1,13 @@
 use clipboard_history::selection::{
     CONCEALED_HINT, CapturePolicy, Payload, Selection, SelectionWatcher, preferred_text,
 };
+use kde_bridge::windows::{self, WindowRef};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use synthetic_input::{Key, SyntheticInput};
 
-/// Lets the compositor hand the new selection to the window before the paste asks for it.
+/// Lets the compositor hand the new selection and the focus to the window before the paste.
 const BEFORE_PASTE: Duration = Duration::from_millis(80);
 /// The window reads the selection after the chord arrives, so it must still be ours until then.
 const BEFORE_RESTORE: Duration = Duration::from_millis(500);
@@ -24,7 +25,7 @@ const HELD: [Key; 7] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Delivered {
     Pasted,
-    /// On the clipboard, but the paste chord could not be sent.
+    /// On the clipboard, but the paste chord could not be sent or the window is gone.
     Copied,
     /// No clipboard to put it on.
     Lost,
@@ -37,6 +38,28 @@ pub enum Delivered {
 pub struct Delivery {
     watcher: Option<SelectionWatcher>,
     input: Option<SyntheticInput>,
+    kwin: Option<Kwin>,
+}
+
+/// KWin is asked from this thread, which has no runtime of its own.
+struct Kwin {
+    runtime: tokio::runtime::Runtime,
+    connection: zbus::Connection,
+}
+
+impl Kwin {
+    fn connect() -> Option<Self> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .inspect_err(|err| tracing::warn!(%err, "no runtime to ask KWin for windows"))
+            .ok()?;
+        let connection = runtime
+            .block_on(zbus::Connection::session())
+            .inspect_err(|err| tracing::warn!(%err, "no session bus to ask KWin for windows"))
+            .ok()?;
+        Some(Self { runtime, connection })
+    }
 }
 
 impl Delivery {
@@ -59,11 +82,40 @@ impl Delivery {
                 Err(err) => tracing::warn!(%err, "dictation can copy but not paste"),
             }
         }
+        if self.kwin.is_none() {
+            self.kwin = Kwin::connect();
+        }
     }
 
-    /// Pastes into whatever has focus, and puts back the text the clipboard held before.
-    /// Anything else it held is not put back; the history still has it.
-    pub fn deliver(&mut self, text: &str) -> Delivered {
+    /// The window to paste into once the dictation ends.
+    pub fn active_window(&mut self) -> Option<WindowRef> {
+        self.prepare();
+        let kwin = self.kwin.as_ref()?;
+        kwin.runtime
+            .block_on(windows::active_window(&kwin.connection))
+            .inspect_err(|err| tracing::warn!(%err, "KWin did not say which window has focus"))
+            .ok()
+            .flatten()
+    }
+
+    /// An unreachable KWin counts as a lost window: pasting blind could land anywhere.
+    fn refocus(&self, target: &WindowRef) -> bool {
+        let Some(kwin) = &self.kwin else {
+            return false;
+        };
+        match kwin.runtime.block_on(windows::activate(&kwin.connection, target)) {
+            Ok(found) => found,
+            Err(err) => {
+                tracing::warn!(%err, "KWin could not refocus the dictation's window");
+                false
+            }
+        }
+    }
+
+    /// Pastes into the target, or into whatever has focus when there is none, and puts back
+    /// the text the clipboard held before. Anything else it held is not put back; the history
+    /// still has it.
+    pub fn deliver(&mut self, text: &str, target: Option<&WindowRef>) -> Delivered {
         self.prepare();
         let Some(watcher) = &self.watcher else {
             return Delivered::Lost;
@@ -75,6 +127,9 @@ impl Delivery {
         let Some(input) = &self.input else {
             return Delivered::Copied;
         };
+        if target.is_some_and(|target| !self.refocus(target)) {
+            return Delivered::Copied;
+        }
         std::thread::sleep(BEFORE_PASTE);
         // Shift+Insert pastes the clipboard in terminals as well, where Ctrl+V does not.
         if let Err(err) =
