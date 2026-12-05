@@ -248,7 +248,7 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       moves or deletes the other app's file. Runs off the Qt thread with progress for the
       checksum; a mismatch is ignored silently.
 
-- [ ] P3.5 The recommendation uses the compressed turbo where it earns its place (asked by the
+- [x] P3.5 The recommendation uses the compressed turbo where it earns its place (asked by the
       author, `v0.7.0`): a discrete card with 4 GiB or more gets `turbo`; a discrete card with
       2 to 4 GiB gets `turbo-q5` (same word error rate as turbo in P0.2, a third of the memory);
       anything else gets `small`, because `turbo-q5` on the CPU took 8 s per take. Tests pin

@@ -91,13 +91,16 @@ pub fn elsewhere_in(home: &Path) -> Vec<PathBuf> {
     ELSEWHERE.iter().map(|folder| home.join(folder)).collect()
 }
 
-const RECOMMENDED_MEMORY: u64 = 4 << 30;
+const TURBO_MEMORY: u64 = 4 << 30;
+const COMPRESSED_TURBO_MEMORY: u64 = 2 << 30;
 
-/// The model to offer first: the large turbo model needs a discrete card with room for it.
+/// The model to offer first. The turbo models need a discrete card: the compressed one took 8 s
+/// a take on the processor, while on a card it matches turbo's error rate in a third the memory.
 pub fn recommend(memory_bytes: Option<u64>, discrete: bool, _language: &str) -> &'static Model {
     // Every catalogue entry is multilingual, so the language never narrows the choice.
     let id = match memory_bytes {
-        Some(memory) if discrete && memory >= RECOMMENDED_MEMORY => "turbo",
+        Some(memory) if discrete && memory >= TURBO_MEMORY => "turbo",
+        Some(memory) if discrete && memory >= COMPRESSED_TURBO_MEMORY => "turbo-q5",
         _ => "small",
     };
     CATALOGUE.iter().find(|model| model.id == id).expect("recommended model is catalogued")
@@ -364,8 +367,26 @@ mod tests {
     }
 
     #[test]
-    fn a_small_discrete_card_gets_small() {
-        assert_eq!(recommend(Some(2 * GIB), true, "es").id, "small");
+    fn a_discrete_card_of_exactly_four_gib_gets_turbo() {
+        assert_eq!(recommend(Some(4 * GIB), true, "es").id, "turbo");
+    }
+
+    #[test]
+    fn a_discrete_card_between_two_and_four_gib_gets_the_compressed_turbo() {
+        assert_eq!(recommend(Some(2 * GIB), true, "es").id, "turbo-q5");
+        assert_eq!(recommend(Some(3 * GIB), true, "es").id, "turbo-q5");
+        assert_eq!(recommend(Some(4 * GIB - 1), true, "es").id, "turbo-q5");
+    }
+
+    #[test]
+    fn a_discrete_card_under_two_gib_gets_small() {
+        assert_eq!(recommend(Some(2 * GIB - 1), true, "es").id, "small");
+        assert_eq!(recommend(Some(GIB), true, "es").id, "small");
+    }
+
+    #[test]
+    fn a_discrete_card_of_unknown_memory_gets_small() {
+        assert_eq!(recommend(None, true, "es").id, "small");
     }
 
     #[test]
