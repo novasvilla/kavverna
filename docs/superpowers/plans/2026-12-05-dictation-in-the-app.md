@@ -50,11 +50,18 @@ C2-C5, C7-C10; P1.2, P2.3, P3, P4, P5.3).
 
 ---
 
-### Task 0: Fixes the final review of the core requires
+### Task 0: What the core's final review settled
 
-Owned by the controller's fix wave from the core plan's final review (abort flag reset between
-dictations, stale tentative after a force-settle, and whatever else that review marks as must-fix).
-Listed here so later tasks can assume them.
+Done in the core plan's fix wave (commits b538bc5..00619ef). The core API this plan builds on:
+`Dictation::start` is infallible (a failed first drain comes back at `finish`/`cancel`);
+`finish(self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>)`;
+`cancel(self) -> Option<Box<dyn Recognizer>>` returns promptly (the session owns the abort flag);
+`Engine::take` returns `DictationError::Busy` while a recognizer is lent out and
+`Engine::give_back(Option<Box<dyn Recognizer>>)` must follow every `take`, with `None` after a
+dropped dictation; `Progress::since_audio` tells how long since audio last arrived. Two shell
+rules come from that review: no `Progress` for 1.5 s while listening means the microphone failed
+(phase `Failed`); open `Microphone` first, then `Engine::take`, then `Dictation::start`, so the
+model load hides behind the first second of speech.
 
 ### Task 1: Catalogue entry and settings keys
 
