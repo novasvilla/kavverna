@@ -320,7 +320,7 @@ impl On {
     }
 
     /// The microphone opens first and the model loads behind it, so the first words are kept
-    /// while it loads.
+    /// while it loads and while KWin says which window to paste into.
     fn start(&mut self, on_change: &dyn Fn()) {
         self.shown_until = None;
         let Some(choice) = self.choice() else {
@@ -329,17 +329,17 @@ impl On {
             self.show(Phase::NoModel, SHOWN_LONGER, on_change);
             return;
         };
-        // Asked before the pill shows: it picks its screen once, as it appears.
+        let microphone = match Microphone::open(None) {
+            Ok(microphone) => microphone,
+            Err(err) => return self.failed(&err, on_change),
+        };
+        // Known before the pill shows: it picks its screen once, as it appears.
         self.target = self.delivery.active_window();
         let output = output_of(self.target.as_ref());
         publish(
             Snapshot { phase: Phase::Loading, output: output.clone(), ..Snapshot::default() },
             on_change,
         );
-        let microphone = match Microphone::open(None) {
-            Ok(microphone) => microphone,
-            Err(err) => return self.failed(&err, on_change),
-        };
         publish(Snapshot { phase: Phase::Listening, output, ..Snapshot::default() }, on_change);
         let language = choice.language.clone();
         let recognizer = match self.engine_for(choice).take() {

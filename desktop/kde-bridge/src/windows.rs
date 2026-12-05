@@ -125,7 +125,7 @@ async fn run(
 ) -> Result<(String, String), WindowError> {
     let file = write_script(name, script)?;
     let scripting = ScriptingProxy::new(connection).await?;
-    let loaded = scripting.load_script(&file.to_string_lossy(), name).await;
+    let loaded = scripting.load_script(&file.0.to_string_lossy(), name).await;
     let outcome = match loaded {
         Ok(id) if id >= 0 => {
             let started = connection
@@ -149,23 +149,32 @@ async fn run(
         Err(err) => Err(err.into()),
     };
     let _ = scripting.unload_script(name).await;
-    let _ = std::fs::remove_file(&file);
     outcome
 }
 
+/// Removed when dropped, whichever way the run ends.
+struct ScriptFile(PathBuf);
+
+impl Drop for ScriptFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// In the runtime directory, readable by nobody else: KWin runs whatever the file says.
-fn write_script(name: &str, script: &str) -> Result<PathBuf, WindowError> {
+fn write_script(name: &str, script: &str) -> Result<ScriptFile, WindowError> {
     let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").ok_or(WindowError::NoRuntimeDir)?)
         .join("kavverna");
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-    let file = dir.join(format!("{name}.js"));
-    std::fs::OpenOptions::new()
+    let path = dir.join(format!("{name}.js"));
+    let mut open = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(&file)?
-        .write_all(script.as_bytes())?;
+        .open(&path)?;
+    let file = ScriptFile(path);
+    open.write_all(script.as_bytes())?;
     Ok(file)
 }
 
