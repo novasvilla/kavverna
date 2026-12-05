@@ -24,6 +24,7 @@ mod jiggle_state;
 mod launch_at_login;
 mod mixer_state;
 mod mixer_view;
+mod pages;
 mod panel;
 mod panel_anchor;
 mod process_state;

@@ -444,7 +444,7 @@ impl qobject::KavvernaPanel {
         if let Some(wanted) = REQUESTED.lock().ok().and_then(|mut held| held.take()) {
             match wanted {
                 Requested::Settings => self.as_mut().set_showing_settings(true),
-                Requested::Page(name) => self.as_mut().set_page(page_number(&name)),
+                Requested::Page(name) => self.as_mut().set_page(crate::pages::number(&name)),
             }
             place(&mut self, None);
             self.as_mut().set_panel_open(true);
@@ -1006,16 +1006,6 @@ pub fn open_hub() {
 }
 
 /// Named rather than numbered so a script does not have to know the tab order.
-fn page_number(name: &str) -> i32 {
-    match name {
-        "sound" => 1,
-        "monitoring" => 2,
-        "clipboard" => 3,
-        "tools" => 4,
-        _ => 0,
-    }
-}
-
 /// What a launch asked for, applied once the interface exists rather than guessed at with a
 /// delay, since nothing can be shown before then.
 pub enum Requested {
@@ -1032,7 +1022,7 @@ pub fn request(wanted: Requested) {
 }
 
 pub fn open_page(name: &str) {
-    let page = page_number(name);
+    let page = crate::pages::number(name);
 
     with_panel(move |mut panel| {
         panel.as_mut().set_showing_settings(false);

@@ -1,5 +1,5 @@
 use crate::command::{self, Command};
-use crate::{awake_state, panel, process_state};
+use crate::{awake_state, pages, panel, process_state};
 use feature_catalog::Feature;
 use keep_awake::Hold;
 use keep_awake::{format_compact, format_duration};
@@ -227,8 +227,6 @@ pub async fn claim(wanted: &Wanted) -> zbus::Result<Claim> {
 
 /// What a launch asks the running instance to show. The desktop entry's actions are these, so
 /// a right click on the icon in a launcher reaches the same places the panel does.
-pub const PAGES: [&str; 5] = ["energy", "sound", "monitoring", "clipboard", "tools"];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wanted {
     Panel,
@@ -253,7 +251,7 @@ impl Wanted {
         match arguments.next().as_deref() {
             Some("--settings") => Self::Settings,
             Some("--page") => match arguments.next() {
-                Some(name) if PAGES.contains(&name.as_str()) => Self::Page(name),
+                Some(name) if pages::PAGES.iter().any(|page| page.name == name) => Self::Page(name),
                 Some(name) => Self::Unknown(format!("--page {name}")),
                 None => Self::Unknown("--page, with no page named".into()),
             },
@@ -348,8 +346,8 @@ mod tests {
 
     #[test]
     fn every_page_the_panel_has_is_reachable() {
-        for page in PAGES {
-            assert_eq!(wanted(&["--page", page]), Wanted::Page(page.into()));
+        for page in pages::PAGES {
+            assert_eq!(wanted(&["--page", page.name]), Wanted::Page(page.name.into()));
         }
     }
 
