@@ -310,7 +310,7 @@ Decided: D6, D10, D13, D14; how it works: C12. Its own implementation plan, then
 From the read-only review of 2026-12-05 (module, interface, seam, adapter, depth, leverage,
 locality). P1 already takes the parts dictation needs.
 
-- [ ] A1. Gather what a utility wires up in one place inside the shell (candidate 1). Stays
+- [x] A1. Gather what a utility wires up in one place inside the shell (candidate 1). Stays
       inside the shell: no registry or trait, since the removed `feature-runtime` crate is not
       coming back.
 - [ ] A2. One action table for shortcut, tray and D-Bus, with one rule for "installed"

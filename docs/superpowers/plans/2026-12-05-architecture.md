@@ -104,11 +104,11 @@ every switch remembered, restore-on-start still restores.
   with the required properties each actually uses (grep each range for `page.` and outside ids
   before moving).
 
-- [ ] A1.1 `build.rs` scan, with `every_bridge_file_is_found`.
-- [ ] A1.2 `pages.rs` replaces `panel::page_number`; remote's page test iterates `PAGES`.
-- [ ] A1.3 `pages_shown`; `pageNeeds` leaves `main.qml`.
-- [ ] A1.4 `publish_on_open` and the `main.rs` block into `utilities::serve`.
-- [ ] A1.5 Split `SettingsPage.qml`, two or three sections per commit.
+- [x] A1.1 `build.rs` scan, with `every_bridge_file_is_found`.
+- [x] A1.2 `pages.rs` replaces `panel::page_number`; remote's page test iterates `PAGES`.
+- [x] A1.3 `pages_shown`; `pageNeeds` leaves `main.qml`.
+- [x] A1.4 `publish_on_open` and the `main.rs` block into `utilities::serve`.
+- [x] A1.5 Split `SettingsPage.qml`, two or three sections per commit.
 - [ ] A1.6 Optional: group each utility's shell files into a directory, one commit each.
 
 Tests: `the_pages_are_todays_tabs_in_order`, `every_page_name_opens_its_tab`,
