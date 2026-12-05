@@ -17,6 +17,37 @@ const PATH: &str = "/dev/kavverna/Shell";
 /// other call on the interface waits with it.
 static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 
+/// Kept for the life of the process: the name goes with it, and an update hands the name to
+/// the new version through it.
+static CONNECTION: OnceLock<zbus::Connection> = OnceLock::new();
+
+/// Lets the version just installed claim the name, or it would find this one and exit. False
+/// when the name was never ours or the bus did not answer.
+pub fn hand_over_name() -> bool {
+    on_the_bus(|connection| async move { connection.release_name(SERVICE).await }).unwrap_or(false)
+}
+
+/// After a failed update, so a second launch still finds this instance.
+pub fn take_back_name() -> bool {
+    on_the_bus(|connection| async move {
+        connection.request_name_with_flags(SERVICE, RequestNameFlags::DoNotQueue.into()).await
+    })
+    .is_some_and(|reply| {
+        matches!(reply, RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner)
+    })
+}
+
+/// Blocks a thread that is not one of the runtime's own.
+fn on_the_bus<T, F: std::future::Future<Output = zbus::Result<T>>>(
+    call: impl FnOnce(zbus::Connection) -> F,
+) -> Option<T> {
+    let (runtime, connection) = (RUNTIME.get()?, CONNECTION.get()?.clone());
+    runtime
+        .block_on(call(connection))
+        .inspect_err(|err| tracing::warn!(%err, "the bus refused the shell's name change"))
+        .ok()
+}
+
 /// Runs a blocking read on the bus runtime's blocking pool and waits for it without holding
 /// up the interface.
 async fn off_the_bus<T: Send + 'static>(
@@ -214,7 +245,7 @@ pub async fn claim(wanted: &Wanted) -> zbus::Result<Claim> {
     match reply {
         RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => {
             // Dropping the connection would drop the name with it.
-            std::mem::forget(connection);
+            let _ = CONNECTION.set(connection);
             Ok(Claim::Ours)
         }
         RequestNameReply::Exists | RequestNameReply::InQueue => {
@@ -279,6 +310,10 @@ Usage: kavverna-shell [OPTION]
   --page <name>   Open the panel on a page: sound, monitoring, clipboard, tools, energy
   --settings      Open the settings page
   --selftest      Report what this machine offers of what Kavverna relies on, and exit
+  --apply-update <package> <signature> <version>
+                  As root, through pkexec: verify a staged update with the built-in key and
+                  install it with pacman. Exit 0 installed, 2 usage, 3 not root,
+                  4 not verified, 5 pacman failed, 6 could not copy
   --claude-statusline
                   Claude Code's status line command: keeps the allowance from the status
                   line input on stdin for the AI agents page, prints a short status line

@@ -1,7 +1,7 @@
 use crate::actions::Action;
 use crate::command::{self, Command};
 use crate::settings;
-use crate::{app_icon, mixer_state, panel};
+use crate::{app_icon, mixer_state, panel, updates_state};
 use keep_awake::Hold;
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{StandardItem, SubMenu};
@@ -190,6 +190,18 @@ impl Tray for StatusIcon {
             .into(),
         ];
 
+        if updates_state::get().ready.is_some() {
+            items.push(
+                StandardItem {
+                    label: "Restart to update".into(),
+                    icon_name: "system-software-update".into(),
+                    activate: Box::new(|_| updates_state::restart_to_update()),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+
         if Action::ToggleAwake.is_ready() {
             items.push(MenuItem::Separator);
             items.extend(self.keep_awake_items());
@@ -268,6 +280,12 @@ static SHOWN: OnceLock<TrayIcon> = OnceLock::new();
 pub fn refresh() -> bool {
     let handle = SHOWN.get().and_then(|icon| icon.lock().ok().and_then(|held| held.clone()));
     handle.and_then(|handle| handle.update(|_: &mut StatusIcon| {})).is_some()
+}
+
+/// Whether a tray host has taken the icon, which a new version must reach before it counts
+/// as healthy.
+pub fn is_registered() -> bool {
+    SHOWN.get().is_some_and(|icon| icon.lock().is_ok_and(|held| held.is_some()))
 }
 
 /// Shows `showing` on the icon. False when no tray has answered yet.

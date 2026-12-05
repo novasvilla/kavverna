@@ -12,6 +12,7 @@ ColumnLayout {
     required property var mixer
     required property var shelf
     required property var dictation
+    required property var updates
     /// A row for a utility that was removed would offer settings for something not
     /// running, so each one answers for the utility that owns it.
     required property var shows
@@ -123,6 +124,13 @@ ColumnLayout {
         hub: page.hub
         open: page.openSection === "STARTUP"
         onToggled: page.openSection = open ? "" : "STARTUP"
+    }
+
+    UpdatesSettings {
+        theme: page.theme
+        updates: page.updates
+        open: page.openSection === "UPDATES"
+        onToggled: page.openSection = open ? "" : "UPDATES"
     }
 
     AboutSettings {

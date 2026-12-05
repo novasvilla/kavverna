@@ -7,7 +7,7 @@ use crate::vitals_state::Sampled;
 use crate::{
     agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
     dictation_view, mixer_state, mixer_view, process_state, settings, shelf_state, shortcuts, tray,
-    vitals_state, vitals_view,
+    updates_state, vitals_state, vitals_view,
 };
 use feature_catalog::Feature;
 use preferences::Preferences;
@@ -23,6 +23,8 @@ pub struct Wants {
     pub awake: Option<AwakeWants>,
     /// Watches suspend and the screen lock for auto clear, on a bus connection of its own.
     pub session_watch: bool,
+    /// The switch alone; `serve` also asks for a pacman install before anything is checked.
+    pub updates: bool,
 }
 
 pub fn wants_in(prefs: &Preferences) -> Wants {
@@ -41,6 +43,7 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
             (keep_awake || jiggle).then_some(AwakeWants { keep_awake })
         },
         session_watch: settings::switched_on_in(prefs, Feature::ClipboardAutoClear),
+        updates: updates_state::switched_on_in(prefs),
     }
 }
 
@@ -82,6 +85,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
         shelf_state::prepare();
     }
 
+    let pacman_install = updates_state::is_pacman_install();
     let spawned = std::thread::Builder::new().name("kavverna-switch".to_owned()).spawn(move || {
         let mut vitals = Switch::new(vitals_state::start);
         let mut folds = Switch::new(|()| process_state::start());
@@ -89,6 +93,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
         let mut awake = Switch::new(awake_loop::start);
         let mut session_watch = Switch::new(move |()| auto_clear::start(&bus));
         let mut sound = Switch::new(|()| mixer_state::start());
+        let mut updates = Switch::new(|()| updates_state::start());
         let mut seen = settings::generation();
         let mut tray_offers = None;
         loop {
@@ -100,6 +105,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
             agents.follow(wants.agents.then_some(()));
             awake.follow(wants.awake);
             session_watch.follow(wants.session_watch.then_some(()));
+            updates.follow(updates_state::runs(wants.updates, pacman_install).then_some(()));
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
             // The tray keeps its menu until told, and offers only what is ready.
@@ -192,6 +198,15 @@ mod tests {
 
         prefs.set_bool(jiggle, false);
         assert_eq!(wants_in(&prefs).awake, None);
+    }
+
+    #[test]
+    fn updates_are_off_until_switched_on() {
+        let mut prefs = blank();
+        assert!(!wants_in(&prefs).updates, "no request leaves the machine by default");
+
+        prefs.set_bool(settings::UPDATES_ENABLED, true);
+        assert!(wants_in(&prefs).updates);
     }
 
     #[test]

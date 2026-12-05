@@ -114,3 +114,4 @@ shelf = { path = "features/shelf" }
 sound-mixer = { path = "features/sound-mixer" }
 synthetic-input = { path = "desktop/synthetic-input" }
 system-monitor = { path = "features/system-monitor" }
+updates = { path = "features/updates" }

@@ -1698,6 +1698,7 @@ dependencies = [
  "ksni",
  "libc",
  "link-cleaner",
+ "minisign",
  "notify-rust",
  "preferences",
  "serde_json",
@@ -1711,6 +1712,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "updates",
  "zbus",
 ]
 

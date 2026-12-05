@@ -218,7 +218,7 @@ fn relaunch() -> io::Error {
     Command::new(program).arg("--settings").exec()
 }
 
-fn prepare_descriptors_for_restart() -> io::Result<()> {
+pub(crate) fn prepare_descriptors_for_restart() -> io::Result<()> {
     // Qt can leave a GPU render descriptor without CLOEXEC. Isolating this thread's descriptor
     // table also keeps another worker from opening a new inheritable descriptor before exec.
     let flags = (libc::CLOSE_RANGE_CLOEXEC | libc::CLOSE_RANGE_UNSHARE) as libc::c_int;

@@ -8,6 +8,7 @@ mod actions;
 mod agent_usage_state;
 mod agent_usage_view;
 mod app_icon;
+mod apply_update;
 mod auto_clear;
 mod awake_loop;
 mod awake_state;
@@ -39,6 +40,8 @@ mod shelf_view;
 mod shortcuts;
 mod switch;
 mod tray;
+mod updates_state;
+mod updates_view;
 mod utilities;
 mod vitals_state;
 mod vitals_view;
@@ -46,6 +49,13 @@ mod vitals_view;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 fn main() {
+    // Root, through pkexec: answered before anything else starts, so the privileged path runs
+    // no Qt, no bus and no settings.
+    let arguments: Vec<String> = std::env::args().collect();
+    if let Some(applied) = apply_update::from_arguments(&arguments) {
+        std::process::exit(applied as i32);
+    }
+
     // Asked and answered without a window or a tray icon.
     match remote::Wanted::from_arguments(std::env::args()) {
         remote::Wanted::Version => return println!("{}", remote::version()),
@@ -124,6 +134,8 @@ fn main() {
         eprintln!("missing module. `kavverna-shell --selftest` checks everything else.");
         std::process::exit(1);
     }
+
+    updates_state::report_healthy_when_ready();
 
     if let Some(app) = app.as_mut() {
         app.exec();

@@ -85,6 +85,8 @@ pub const PLACEMENT_REMEMBERED: &str = "placement.remembered";
 /// Off, it sits on the ordinary panel layer and fullscreen applications cover it.
 pub const PANEL_ON_TOP: &str = "panel.on-top";
 pub const HOLD_UNTIL: &str = "keep-awake.hold-until";
+/// Whether Kavverna looks for new releases. Nothing touches the network while it is off.
+pub const UPDATES_ENABLED: &str = "updates.enabled";
 /// The cards on the Monitoring page, top to bottom, by the ids in `MONITORING_CARDS`.
 pub const MONITORING_CARD_ORDER: &str = "monitoring.card-order";
 /// The Monitoring cards folded down to their header line, by the same ids.
@@ -99,6 +101,7 @@ pub const MONITORING_CARDS: [&str; 6] =
 pub const MONITORING_COLLAPSED_DEFAULT: [&str; 1] = ["ports"];
 
 pub const PANEL_ON_TOP_DEFAULT: bool = true;
+pub const UPDATES_ENABLED_DEFAULT: bool = false;
 pub const ALLOW_DISPLAY_SLEEP_DEFAULT: bool = true;
 pub const RESTORE_ON_START_DEFAULT: bool = false;
 pub const MOUSE_JIGGLE_DEFAULT: bool = switched_on_by_default(Feature::MouseJiggle);

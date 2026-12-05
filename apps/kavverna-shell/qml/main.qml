@@ -339,6 +339,11 @@ Window {
         onModelWanted: settingsPage.openSection = "DICTATION"
     }
 
+    UpdatesView {
+        id: updatesView
+        Component.onCompleted: attach()
+    }
+
     DictationPill {
         theme: theme
         view: dictation
@@ -795,6 +800,7 @@ Window {
                     mixer: mixer
                     shelf: shelfBridge
                     dictation: dictation
+                    updates: updatesView
                     shows: root.shows
                     switchedOn: root.switchedOn
                     visible: hub.showing_settings
