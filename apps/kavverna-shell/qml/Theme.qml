@@ -190,6 +190,13 @@ QtObject {
     readonly property int thumbnailHeight: 40
     readonly property int thumbnailWidth: 64
 
+    /// A border that only outlines, a field's focus edge or a swatch's rim.
+    readonly property int hairlineWidth: 1
+    /// The strip under a row that shows a download's progress.
+    readonly property int progressHeight: 2
+    /// The space above and below a badge's word.
+    readonly property int badgeInset: 1
+
     readonly property int iconSmall: 12
     readonly property int iconMedium: 16
     readonly property int iconLarge: 18

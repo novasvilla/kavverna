@@ -365,8 +365,8 @@ ColumnLayout {
                             color: page.theme.accent
                             leftPadding: page.theme.gapTight
                             rightPadding: page.theme.gapTight
-                            topPadding: 1
-                            bottomPadding: 1
+                            topPadding: page.theme.badgeInset
+                            bottomPadding: page.theme.badgeInset
                             background: Rectangle {
                                 radius: page.theme.radiusSmall
                                 color: page.theme.selected
@@ -426,14 +426,14 @@ ColumnLayout {
                     Rectangle {
                         Layout.fillWidth: true
                         visible: modelRow.downloading
-                        implicitHeight: 2
-                        radius: 1
+                        implicitHeight: page.theme.progressHeight
+                        radius: page.theme.progressHeight / 2
                         color: page.theme.sunken
 
                         Rectangle {
                             width: parent.width * Math.max(0, modelRow.modelData.progress)
                             height: parent.height
-                            radius: 1
+                            radius: page.theme.progressHeight / 2
                             color: page.theme.accent
                         }
                     }
@@ -488,7 +488,7 @@ ColumnLayout {
                 background: Rectangle {
                     radius: page.theme.radiusSmall
                     color: page.theme.sunken
-                    border.width: dictationWords.activeFocus ? 1 : 0
+                    border.width: dictationWords.activeFocus ? page.theme.hairlineWidth : 0
                     border.color: page.theme.accent
                 }
             }

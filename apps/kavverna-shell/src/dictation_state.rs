@@ -250,7 +250,8 @@ struct Fetch {
     model: &'static Model,
     cancel: Arc<AtomicBool>,
     held: Arc<AtomicU64>,
-    worker: JoinHandle<Result<(), DownloadError>>,
+    /// The model's own result; inside it, why the optional voice detection did not arrive.
+    worker: JoinHandle<Result<Option<DownloadError>, DownloadError>>,
 }
 
 /// Downloads run on a thread of their own, so a key press is never kept waiting behind one;
@@ -266,7 +267,7 @@ impl Models {
         let (Some(model), Some(store)) = (catalogued(id), ModelStore::local()) else {
             return;
         };
-        if self.fetch.is_some() || store.holds(model) {
+        if self.fetch.is_some() || (store.holds(model) && store.holds(&VAD)) {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -275,11 +276,16 @@ impl Models {
             let (cancel, held) = (cancel.clone(), held.clone());
             std::thread::spawn(move || {
                 let report = |bytes, _| held.store(bytes, Ordering::Relaxed);
-                dictation::download(&store, model, MODEL_SOURCE, report, &cancel)?;
-                if !store.holds(&VAD) {
-                    dictation::download(&store, &VAD, VAD_SOURCE, |_, _| {}, &cancel)?;
+                if !store.holds(model) {
+                    dictation::download(&store, model, MODEL_SOURCE, report, &cancel)?;
                 }
-                Ok(())
+                // Dictation runs without voice detection, so its failure never costs the model.
+                if !store.holds(&VAD) {
+                    return Ok(
+                        dictation::download(&store, &VAD, VAD_SOURCE, |_, _| {}, &cancel).err()
+                    );
+                }
+                Ok(None)
             })
         };
         tracing::info!(model = model.id, "downloading a speech model");
@@ -344,13 +350,19 @@ impl Models {
         let fetch = self.fetch.take().expect("checked just above");
         self.shown = None;
         let failed = match fetch.worker.join() {
-            Ok(Ok(())) => {
+            Ok(Ok(vad)) => {
                 tracing::info!(model = fetch.model.id, "speech model downloaded");
                 // Otherwise the first model downloaded would sit unused until Use was pressed.
                 if model().is_none() {
                     settings::put_text(settings::DICTATION_MODEL, fetch.model.file);
                 }
-                String::new()
+                match vad {
+                    None | Some(DownloadError::Cancelled) => String::new(),
+                    Some(err) => {
+                        tracing::warn!(%err, "voice detection download failed");
+                        format!("Voice detection: {err}")
+                    }
+                }
             }
             Ok(Err(DownloadError::Cancelled)) => String::new(),
             Ok(Err(err)) => {
@@ -536,7 +548,7 @@ impl On {
             tracing::warn!("no speech model in {}", models_dir().display());
             self.trigger.done();
             self.show(Phase::NoModel, SHOWN_LONGER, on_change);
-            crate::panel::open_settings();
+            crate::dictation_view::want_model();
             return;
         };
         let microphone = match Microphone::open(None) {

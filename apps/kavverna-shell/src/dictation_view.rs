@@ -56,6 +56,11 @@ pub mod qobject {
         fn choose_words(self: Pin<&mut DictationView>, text: &QString);
         #[qinvokable]
         fn choose_card(self: Pin<&mut DictationView>, index: i32);
+
+        /// Dictation was asked for with no model to dictate with.
+        #[qsignal]
+        #[cxx_name = "modelWanted"]
+        fn model_wanted(self: Pin<&mut DictationView>);
     }
 }
 
@@ -265,6 +270,17 @@ fn cards_json(cards: &[Card]) -> Value {
 
 fn words_from(text: &str) -> Vec<String> {
     text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(str::to_owned).collect()
+}
+
+/// Every press with no model opens the settings on dictation, so a section closed since the
+/// last press opens again; the phase alone would not change on a repeat.
+pub fn want_model() {
+    if let Ok(view) = VIEW.lock()
+        && let Some(thread) = view.as_ref()
+    {
+        let _ = thread.queue(|view| view.model_wanted());
+    }
+    crate::panel::open_settings();
 }
 
 pub fn publish() {

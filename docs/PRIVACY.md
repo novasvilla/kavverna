@@ -1,15 +1,16 @@
 # Privacy
 
-Kavverna connects to the network only to download a speech model you ask for, from
-huggingface.co, verified by checksum. There is no telemetry, no account and no update check.
+Kavverna connects to the network only when you press Download for a speech model. The file
+comes from Hugging Face (huggingface.co, which hands it over from its own download servers), over
+HTTPS only, and is verified by checksum. There is no telemetry, no account and no update check.
 
 ## Speech models
 
 A model is fetched only when you press Download beside it in the dictation settings, never at
-start-up and never on its own. It comes over HTTPS from huggingface.co, and the file is kept only
-if its SHA-256 matches the one written into Kavverna; a download that does not match is deleted.
-The first model you download brings the small voice detection model with it, from the same
-site. The one HTTP client in the binary is linked by the dictation crate alone, which
+start-up and never on its own. It comes from Hugging Face over HTTPS only, and the file is kept
+only if its SHA-256 matches the one written into Kavverna; a download that does not match is
+deleted. The first model you download brings the small voice detection model with it, from the
+same place. The one HTTP client in the binary is linked by the dictation crate alone, which
 `cargo tree -i ureq` shows.
 
 Speech is recognised on this machine, on a graphics card or the processor. The audio is held in
