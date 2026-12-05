@@ -180,27 +180,37 @@ pub async fn mounted() -> Result<Vec<Removable>, RemovableError> {
     Ok(removable_in(&managed(&system).await?))
 }
 
+async fn eject(system: &zbus::Connection, removable: &Removable) -> Result<(), RemovableError> {
+    for path in &removable.filesystems {
+        FilesystemProxy::builder(system)
+            .path(path.clone())?
+            .build()
+            .await?
+            .unmount(HashMap::new())
+            .await?;
+    }
+    let drive = DriveProxy::builder(system).path(removable.drive.clone())?.build().await?;
+    if let Err(err) = drive.eject(HashMap::new()).await {
+        tracing::info!(%err, drive = %removable.drive, "no eject, powering off instead");
+        drive.power_off(HashMap::new()).await?;
+    }
+    tracing::info!(label = %removable.label, "ejected");
+    Ok(())
+}
+
 /// Unmounts every filesystem on each removable drive, then ejects it, or powers it off when it
-/// has no media to eject. Stops at the first refusal, which is usually a filesystem still in use.
+/// has no media to eject. A drive still in use does not keep the others in; the first refusal
+/// is the one reported.
 pub async fn eject_all() -> Result<(), RemovableError> {
     let system = zbus::Connection::system().await?;
+    let mut first_refusal = None;
     for removable in removable_in(&managed(&system).await?) {
-        for path in &removable.filesystems {
-            FilesystemProxy::builder(&system)
-                .path(path.clone())?
-                .build()
-                .await?
-                .unmount(HashMap::new())
-                .await?;
+        if let Err(err) = eject(&system, &removable).await {
+            tracing::warn!(%err, label = %removable.label, "not ejected");
+            first_refusal.get_or_insert(err);
         }
-        let drive = DriveProxy::builder(&system).path(removable.drive.clone())?.build().await?;
-        if let Err(err) = drive.eject(HashMap::new()).await {
-            tracing::info!(%err, drive = %removable.drive, "no eject, powering off instead");
-            drive.power_off(HashMap::new()).await?;
-        }
-        tracing::info!(label = %removable.label, "ejected");
     }
-    Ok(())
+    first_refusal.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

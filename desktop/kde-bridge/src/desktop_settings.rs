@@ -55,6 +55,7 @@ pub(crate) fn value_in(text: &str, group: &str, key: &str) -> Option<String> {
 /// `text` with each key of `[group]` set, or removed for `None`. Every other byte is kept, so a
 /// file the desktop owns comes back exactly as it was apart from the lines asked for.
 pub(crate) fn with_values(text: &str, group: &str, changes: &[(&str, Option<&str>)]) -> String {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out: Vec<String> = Vec::new();
     let mut inside = false;
     let mut first = false;
@@ -93,7 +94,7 @@ pub(crate) fn with_values(text: &str, group: &str, changes: &[(&str, Option<&str
         .iter()
         .zip(&done)
         .filter(|(_, done)| !**done)
-        .filter_map(|((key, value), _)| value.map(|value| format!("{key}={value}\n")))
+        .filter_map(|((key, value), _)| value.map(|value| format!("{key}={value}{eol}")))
         .collect();
     if pending.is_empty() {
         return out.concat();
@@ -103,18 +104,18 @@ pub(crate) fn with_values(text: &str, group: &str, changes: &[(&str, Option<&str
             if let Some(before) = out.get_mut(at.wrapping_sub(1))
                 && !before.ends_with('\n')
             {
-                before.push('\n');
+                before.push_str(eol);
             }
             out.splice(at..at, pending);
         }
         None => {
             if let Some(last) = out.last_mut() {
                 if !last.ends_with('\n') {
-                    last.push('\n');
+                    last.push_str(eol);
                 }
-                out.push("\n".to_owned());
+                out.push(eol.to_owned());
             }
-            out.push(format!("[{group}]\n"));
+            out.push(format!("[{group}]{eol}"));
             out.extend(pending);
         }
     }
@@ -176,12 +177,24 @@ pub fn dark() -> bool {
     look_and_feel_in(&config_root()).is_dark()
 }
 
+/// By its fixed path, so nothing earlier on PATH can stand in for it.
+const LOOK_AND_FEEL_TOOL: &str = "/usr/bin/plasma-apply-lookandfeel";
+
+/// The name comes from kdeglobals, which anything running as the user can write: one that would
+/// read as an option, or as a path to some other package, is not passed on.
+pub(crate) fn is_package_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('-') && !name.contains('/')
+}
+
 /// Plasma's own tool, the one program Kavverna runs: a global theme touches colours, cursors,
 /// splash and window decorations, and only Plasma knows how to apply all of them together.
 pub fn set_dark(on: bool) -> Result<(), DesktopError> {
     let look = look_and_feel_in(&config_root());
     let package = if on { look.dark } else { look.light };
-    let status = std::process::Command::new("plasma-apply-lookandfeel")
+    if !is_package_name(&package) {
+        return Err(DesktopError::LookAndFeel(package));
+    }
+    let status = std::process::Command::new(LOOK_AND_FEEL_TOOL)
         .args(["-a", &package])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -279,12 +292,35 @@ pub fn night_step(on: bool, held: bool, remembered: bool, warm_now: bool) -> Opt
 /// The `[NightColor]` lines the button is about to change, one `Key=Value` per line, a key that
 /// was absent left out so restoring removes it again.
 pub(crate) fn remembered_from(kwinrc: &str) -> String {
-    NIGHT_KEYS
+    let had_group = kwinrc.lines().any(|line| group_header(line) == Some(NIGHT_GROUP));
+    let header = if had_group { format!("[{NIGHT_GROUP}]\n") } else { String::new() };
+    header
+        + &NIGHT_KEYS
+            .iter()
+            .filter_map(|key| {
+                value_in(kwinrc, NIGHT_GROUP, key).map(|value| format!("{key}={value}\n"))
+            })
+            .collect::<String>()
+}
+
+/// `text` without `[group]` when nothing but blank lines is left in it, together with the blank
+/// line that was written before it.
+pub(crate) fn without_empty_group(text: &str, group: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let blank = |line: &str| line.trim().is_empty();
+    let Some(start) = lines.iter().position(|line| group_header(line) == Some(group)) else {
+        return text.to_owned();
+    };
+    let end = lines[start + 1..]
         .iter()
-        .filter_map(|key| {
-            value_in(kwinrc, NIGHT_GROUP, key).map(|value| format!("{key}={value}\n"))
-        })
-        .collect()
+        .position(|line| group_header(line).is_some())
+        .map_or(lines.len(), |at| start + 1 + at);
+    if !lines[start + 1..end].iter().all(|line| blank(line)) {
+        return text.to_owned();
+    }
+    let from =
+        if end == lines.len() && start > 0 && blank(lines[start - 1]) { start - 1 } else { start };
+    lines[..from].iter().chain(&lines[end..]).copied().collect()
 }
 
 /// Whether `[NightColor]` still holds what the button wrote. Anything else means somebody changed
@@ -305,7 +341,9 @@ pub(crate) fn restored(kwinrc: &str, remembered: &str) -> String {
         .map(|(key, value)| (key.trim(), value.trim()))
         .collect();
     let changes: Vec<_> = NIGHT_KEYS.iter().map(|key| (*key, values.get(key).copied())).collect();
-    with_values(kwinrc, NIGHT_GROUP, &changes)
+    let back = with_values(kwinrc, NIGHT_GROUP, &changes);
+    let had_group = remembered.lines().any(|line| group_header(line) == Some(NIGHT_GROUP));
+    if had_group { back } else { without_empty_group(&back, NIGHT_GROUP) }
 }
 
 /// Night light as the button drives it. KWin drops an inhibition when the connection that asked
@@ -447,7 +485,7 @@ mod tests {
     #[test]
     fn restoring_puts_back_the_temperature_and_removes_what_was_absent() {
         let remembered = remembered_from(KWINRC);
-        assert_eq!(remembered, "NightTemperature=6000\n");
+        assert_eq!(remembered, "[NightColor]\nNightTemperature=6000\n");
         assert_eq!(restored(&warmed(KWINRC), &remembered), KWINRC);
     }
 
@@ -465,7 +503,40 @@ mod tests {
         assert_eq!(value_in(&warm, "NightColor", "Mode").as_deref(), Some("Constant"));
 
         let back = restored(&warm, &remembered);
-        assert_eq!(back, "[Plugins]\nblurEnabled=true\n\n[NightColor]\n");
+        assert_eq!(back, "[Plugins]\nblurEnabled=true\n", "no empty group is left behind");
+
+        let ended = "[Desktops]\nNumber=4\n\n[Plugins]\nblurEnabled=true\n";
+        assert_eq!(restored(&warmed(ended), &remembered_from(ended)), ended);
+    }
+
+    #[test]
+    fn an_empty_group_the_person_had_is_kept() {
+        let text = "[NightColor]\n\n[Plugins]\nblurEnabled=true\n";
+        assert_eq!(restored(&warmed(text), &remembered_from(text)), text);
+    }
+
+    #[test]
+    fn a_crlf_file_stays_crlf() {
+        let text = "[Plugins]\r\nblurEnabled=true\r\n";
+        let warm = warmed(text);
+        assert!(!warm.replace("\r\n", "").contains('\n'), "{warm:?}");
+        assert_eq!(restored(&warm, &remembered_from(text)), text);
+
+        let grouped = "[NightColor]\r\nNightTemperature=6000\r\n";
+        assert_eq!(
+            warmed(grouped),
+            "[NightColor]\r\nNightTemperature=4500\r\nActive=true\r\nMode=Constant\r\n"
+        );
+    }
+
+    #[test]
+    fn only_a_plain_package_name_reaches_the_tool() {
+        assert!(is_package_name("org.kde.breezedark.desktop"));
+        assert!(!is_package_name("--resetLayout"));
+        assert!(!is_package_name("-a"));
+        assert!(!is_package_name("/home/someone/evil"));
+        assert!(!is_package_name("../evil"));
+        assert!(!is_package_name(""));
     }
 
     #[test]

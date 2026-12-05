@@ -50,6 +50,8 @@ Window {
         }
     }
     onColumnCountChanged: guideWindow.relayOut()
+    // Switched off while open, it closes, so switching it back on does not bring it back unasked.
+    onAllowedChanged: if (!guideWindow.allowed) guideWindow.guide.close()
 
     Shortcut {
         sequence: "Escape"
@@ -76,9 +78,7 @@ Window {
     Rectangle {
         id: card
 
-        // The top stays put while a search shortens the list, so the field does not move.
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 48
+        anchors.centerIn: parent
         width: Math.min(parent.width - 96, 1240)
         height: Math.min(parent.height - 96, body.implicitHeight + guideWindow.theme.pad * 2)
         radius: guideWindow.theme.radiusSurface
