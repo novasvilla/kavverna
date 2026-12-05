@@ -1,8 +1,11 @@
 use crate::switch::Running;
 use crate::{agent_usage_view, panel};
-use agent_usage::{Agent, AskError, Freshness, Snapshot, Usage, UsageMeter, Window, WindowKind};
+use agent_usage::{
+    Agent, AskError, ClaudeAnswer, Freshness, Snapshot, Usage, UsageMeter, Window, WindowKind,
+};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,9 +23,15 @@ enum Request {
     Read,
     /// A script on the bus wants a reading now, open panel or not.
     Answer(tokio::sync::oneshot::Sender<Snapshot>),
+    /// What Claude Code said, from the thread that asked it, for the reader `started` names.
+    Asked { started: u64, outcome: Result<ClaudeAnswer, AskError> },
 }
 
 static REQUESTS: Mutex<Option<Sender<Request>>> = Mutex::new(None);
+
+/// Counts reader starts, so an answer to an ask a switched-off reader abandoned is told apart
+/// from one the reader now running is waiting for.
+static STARTS: AtomicU64 = AtomicU64::new(0);
 static LATEST: Mutex<Option<Snapshot>> = Mutex::new(None);
 
 fn lock() -> MutexGuard<'static, Option<Snapshot>> {
@@ -53,7 +62,10 @@ pub fn start() -> Option<Running> {
     if let Ok(mut held) = REQUESTS.lock() {
         *held = Some(sender);
     }
-    Running::spawn("kavverna-agents", stop, || run(requests, agent_usage_view::publish))
+    let started = STARTS.fetch_add(1, Ordering::AcqRel) + 1;
+    Running::spawn("kavverna-agents", stop, move || {
+        run(requests, started, agent_usage_view::publish)
+    })
 }
 
 /// Dropping the one sender is what wakes the reader, whether it waits on the panel or on a
@@ -68,7 +80,7 @@ fn stop() {
 
 /// Owns the one meter while the utility is on, so closed Codex sessions are decoded once rather
 /// than on every reading.
-fn run(requests: Receiver<Request>, on_change: impl Fn()) {
+fn run(requests: Receiver<Request>, started: u64, on_change: impl Fn()) {
     let mut meter = UsageMeter::new();
     let mut asking = Asking::default();
     let mut due = panel::is_open();
@@ -80,11 +92,8 @@ fn run(requests: Receiver<Request>, on_change: impl Fn()) {
             // panel should not sit empty meanwhile.
             let claude_listed = snapshot.agents.iter().any(|a| a.agent == Agent::ClaudeCode);
             if claude_listed && panel::is_open() && asking.is_due() {
-                let outcome = agent_usage::ask_claude_code();
-                asking.after(outcome.as_ref().err().copied());
-                meter.keep_claude_answer(outcome);
-                take(&mut meter);
-                on_change();
+                asking.waiting = true;
+                ask_aside(started, agent_usage::ask_claude_code);
             }
         }
         let next = if panel::is_open() {
@@ -101,8 +110,29 @@ fn run(requests: Receiver<Request>, on_change: impl Fn()) {
                 }
                 false
             }
+            Ok(Request::Asked { started: asked_by, .. }) if asked_by != started => false,
+            Ok(Request::Asked { outcome, .. }) => {
+                asking.after(outcome.as_ref().err().copied());
+                meter.keep_claude_answer(outcome);
+                take(&mut meter);
+                on_change();
+                false
+            }
             Err(RecvTimeoutError::Disconnected) => return,
         };
+    }
+}
+
+/// Asked on a thread of its own, which the reader never waits for: an answer can take up to
+/// `ASK_TIMEOUT`, and switching the utility off must not. The answer comes back as a request, or
+/// is dropped when the reader has gone.
+fn ask_aside(started: u64, ask: impl FnOnce() -> Result<ClaudeAnswer, AskError> + Send + 'static) {
+    let spawned = std::thread::Builder::new().name("kavverna-ask".to_owned()).spawn(move || {
+        send(Request::Asked { started, outcome: ask() });
+    });
+    if let Err(err) = spawned {
+        tracing::error!(%err, "could not ask Claude Code");
+        send(Request::Asked { started, outcome: Err(AskError::Unreachable) });
     }
 }
 
@@ -112,14 +142,16 @@ fn run(requests: Receiver<Request>, on_change: impl Fn()) {
 struct Asking {
     next: Option<Instant>,
     failures_in_a_row: u32,
+    waiting: bool,
 }
 
 impl Asking {
     fn is_due(&self) -> bool {
-        self.next.is_none_or(|next| Instant::now() >= next)
+        !self.waiting && self.next.is_none_or(|next| Instant::now() >= next)
     }
 
     fn after(&mut self, failure: Option<AskError>) {
+        self.waiting = false;
         self.failures_in_a_row = if failure.is_some() { self.failures_in_a_row + 1 } else { 0 };
         let wait = agent_usage::ask_again_after(failure, self.failures_in_a_row);
         self.next = Some(Instant::now() + wait);
@@ -380,8 +412,12 @@ mod tests {
         assert_eq!(reading["agents"][1]["totals"]["replies"], 3);
     }
 
+    /// The tests below share the reader's statics.
+    static READER: Mutex<()> = Mutex::new(());
+
     #[test]
     fn switching_the_reader_off_ends_it_and_forgets_the_reading() {
+        let _one_reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let running = start().expect("the reader starts");
         assert!(send(Request::Read), "a running reader takes requests");
 
@@ -389,6 +425,54 @@ mod tests {
 
         assert!(!send(Request::Read));
         assert!(latest().is_none());
+    }
+
+    #[test]
+    fn switching_the_reader_off_does_not_wait_for_claude_code() {
+        let _one_reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let running = start().expect("the reader starts");
+        ask_aside(STARTS.load(Ordering::Acquire), || {
+            std::thread::sleep(Duration::from_secs(5));
+            Err(AskError::Unreachable)
+        });
+
+        let stopping = Instant::now();
+        drop(running);
+
+        assert!(stopping.elapsed() < Duration::from_secs(1), "took {:?}", stopping.elapsed());
+        assert!(!send(Request::Read));
+    }
+
+    #[test]
+    fn an_answer_asked_for_an_earlier_reader_is_dropped() {
+        let _one_reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (sender, requests) = std::sync::mpsc::channel();
+        let shown = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = std::sync::Arc::clone(&shown);
+        let reader = std::thread::spawn(move || {
+            run(requests, 2, move || {
+                counting.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        // An answer is a reading the reader has finished with everything sent before it.
+        let settled = |sender: &Sender<Request>| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            sender.send(Request::Answer(reply)).unwrap();
+            answer.blocking_recv().unwrap();
+        };
+
+        let outcome = || Err(AskError::Unreachable);
+        sender.send(Request::Asked { started: 1, outcome: outcome() }).unwrap();
+        settled(&sender);
+        assert_eq!(shown.load(Ordering::SeqCst), 0, "the earlier reader's answer was taken");
+
+        sender.send(Request::Asked { started: 2, outcome: outcome() }).unwrap();
+        settled(&sender);
+        assert_eq!(shown.load(Ordering::SeqCst), 1, "its own answer is taken");
+
+        drop(sender);
+        reader.join().unwrap();
+        *lock() = None;
     }
 
     #[test]
