@@ -34,10 +34,9 @@ Card {
         : card.dictation.phase === card.thinking ? "Transcribing"
         : "Ready"
 
-    // Recommending a model means waking every graphics driver, so it is asked only once a
-    // model is actually missing.
-    readonly property bool wantsAdvice: card.visible && card.installed.length === 0
-    onWantsAdviceChanged: if (card.wantsAdvice) card.dictation.survey()
+    // Recommending a model wakes every graphics driver, so it waits until the card is seen.
+    onVisibleChanged: if (card.visible) card.dictation.survey()
+    Component.onCompleted: if (card.visible) card.dictation.survey()
 
     spacing: card.theme.gap
 

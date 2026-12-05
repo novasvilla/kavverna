@@ -223,6 +223,9 @@ pub struct Hush {
     /// Zero never ends a dictation.
     after: Duration,
     voiced: Instant,
+    /// The last progress. Quiet is counted up to it and not to the clock: a slow live pass holds
+    /// progress back for seconds while the person goes on talking.
+    reported: Instant,
     level: f32,
     /// The most words seen so far. A live pass rewords what it already heard, so only more
     /// words than ever before mean somebody said something new.
@@ -231,7 +234,7 @@ pub struct Hush {
 
 impl Hush {
     pub fn new(after: Duration, now: Instant) -> Self {
-        Self { after, voiced: now, level: 0.0, words: 0 }
+        Self { after, voiced: now, reported: now, level: 0.0, words: 0 }
     }
 
     pub fn heard(&mut self, level: f32, settled: &str, tentative: &str, now: Instant) {
@@ -241,12 +244,15 @@ impl Hush {
         if self.level >= VOICE_FLOOR || words > self.words {
             self.voiced = now;
         }
+        self.reported = now;
         self.words = self.words.max(words);
     }
 
     /// A held key ends on its release, so only a hands-free dictation is ever ended by silence.
-    pub fn over(&self, hands_free: bool, now: Instant) -> bool {
-        hands_free && !self.after.is_zero() && now.duration_since(self.voiced) >= self.after
+    pub fn over(&self, hands_free: bool) -> bool {
+        hands_free
+            && !self.after.is_zero()
+            && self.reported.duration_since(self.voiced) >= self.after
     }
 }
 
@@ -611,10 +617,7 @@ impl On {
     }
 
     fn tick(&mut self, now: Instant, events: &Receiver<Event>, on_change: &dyn Fn()) {
-        if self
-            .taking
-            .as_ref()
-            .is_some_and(|taking| taking.hush.over(self.trigger.hands_free(), now))
+        if self.taking.as_ref().is_some_and(|taking| taking.hush.over(self.trigger.hands_free()))
             && self.trigger.finish_now() == Action::Finish
         {
             tracing::info!("dictation finished after a silence");
@@ -1055,9 +1058,9 @@ mod tests {
 
     const FIVE: Duration = Duration::from_secs(5);
 
-    /// Feeds one progress every 100 ms for `millis`, all at the same level and words.
-    fn feed(hush: &mut Hush, start: Instant, from: u64, millis: u64, level: f32, words: &str) {
-        for step in (from..from + millis).step_by(100) {
+    /// Feeds one progress every 100 ms from `from` through `through`, all alike.
+    fn feed(hush: &mut Hush, start: Instant, from: u64, through: u64, level: f32, words: &str) {
+        for step in (from..=through).step_by(100) {
             hush.heard(level, words, "", at(start, step));
         }
     }
@@ -1066,19 +1069,22 @@ mod tests {
     fn exact_zeros_from_a_gated_microphone_end_a_hands_free_dictation() {
         let start = Instant::now();
         let mut hush = Hush::new(FIVE, start);
-        feed(&mut hush, start, 0, 1000, 0.05, "");
-        feed(&mut hush, start, 1000, 7000, 0.0, "");
+        feed(&mut hush, start, 0, 900, 0.05, "");
         // The smoothed level takes a few buffers to fall under the floor once speech stops.
-        assert!(!hush.over(true, at(start, 6200)));
-        assert!(hush.over(true, at(start, 6300)));
+        feed(&mut hush, start, 1000, 6200, 0.0, "");
+        assert!(!hush.over(true));
+        hush.heard(0.0, "", "", at(start, 6300));
+        assert!(hush.over(true));
     }
 
     #[test]
     fn a_noise_floor_below_the_threshold_is_silence() {
         let start = Instant::now();
         let mut hush = Hush::new(FIVE, start);
-        feed(&mut hush, start, 0, 6000, 0.003, "");
-        assert!(hush.over(true, at(start, 5000)));
+        feed(&mut hush, start, 0, 4900, 0.003, "");
+        assert!(!hush.over(true));
+        hush.heard(0.003, "", "", at(start, 5000));
+        assert!(hush.over(true));
     }
 
     #[test]
@@ -1086,7 +1092,7 @@ mod tests {
         let start = Instant::now();
         let mut hush = Hush::new(FIVE, start);
         feed(&mut hush, start, 0, 8000, 0.02, "");
-        assert!(!hush.over(true, at(start, 8000)));
+        assert!(!hush.over(true));
     }
 
     #[test]
@@ -1096,8 +1102,21 @@ mod tests {
         hush.heard(0.001, "uno", "", at(start, 2000));
         hush.heard(0.001, "uno", "dos", at(start, 4000));
         hush.heard(0.001, "uno dos", "tres", at(start, 6000));
-        assert!(!hush.over(true, at(start, 10_900)));
-        assert!(hush.over(true, at(start, 11_000)));
+        hush.heard(0.001, "uno dos", "tres", at(start, 10_900));
+        assert!(!hush.over(true));
+        hush.heard(0.001, "uno dos", "tres", at(start, 11_000));
+        assert!(hush.over(true));
+    }
+
+    #[test]
+    fn a_slow_live_pass_is_not_silence() {
+        let start = Instant::now();
+        let mut hush = Hush::new(Duration::from_secs(3), start);
+        hush.heard(0.02, "uno", "", at(start, 1000));
+        // No progress at all while a pass runs for four seconds.
+        assert!(!hush.over(true));
+        hush.heard(0.02, "uno dos tres", "", at(start, 5000));
+        assert!(!hush.over(true));
     }
 
     #[test]
@@ -1107,7 +1126,8 @@ mod tests {
         hush.heard(0.0, "", "hola que tal", at(start, 500));
         hush.heard(0.0, "", "hola, qué tal", at(start, 2000));
         hush.heard(0.0, "hola", "qué", at(start, 4000));
-        assert!(hush.over(true, at(start, 5500)));
+        hush.heard(0.0, "hola", "qué tal", at(start, 5500));
+        assert!(hush.over(true));
     }
 
     #[test]
@@ -1115,7 +1135,7 @@ mod tests {
         let start = Instant::now();
         let mut hush = Hush::new(FIVE, start);
         feed(&mut hush, start, 0, 20_000, 0.0, "");
-        assert!(!hush.over(false, at(start, 20_000)));
+        assert!(!hush.over(false));
     }
 
     #[test]
@@ -1123,7 +1143,7 @@ mod tests {
         let start = Instant::now();
         let mut hush = Hush::new(Duration::ZERO, start);
         feed(&mut hush, start, 0, 20_000, 0.0, "");
-        assert!(!hush.over(true, at(start, 20_000)));
+        assert!(!hush.over(true));
     }
 
     #[test]
@@ -1133,7 +1153,7 @@ mod tests {
         hush.heard(0.0, "", "", at(start, 1000));
         hush.heard(0.01, "", "", at(start, 1100));
         feed(&mut hush, start, 1200, 5000, 0.0, "");
-        assert!(hush.over(true, at(start, 5000)));
+        assert!(hush.over(true));
     }
 
     #[test]
