@@ -379,8 +379,11 @@ the mixer already in the same app). Not committed; each item gets its own decisi
   lags upstream. Either build a newer whisper.cpp through the `-sys` crate or wait for the
   bindings; measure turbo on the author's card before and after (as in P0.2) and ship it in a
   `0.7.x` that arrives through self-update. Asked by the author: "can other versions be newer?"
-- **Model updates**: none needed while Whisper large-v3-turbo stays OpenAI's latest; newer
-  families (Parakeet, Canary, Qwen3-ASR) come through the catalogue item above.
+- **Model updates**: a published model never changes (weights fixed, pinned by SHA-256), so
+  there is nothing to refresh. What changes is the catalogue: when a Kavverna release adds a
+  model that the recommendation (card and language) ranks above the one in use, the dictation
+  card shows "Better model available: <name>" once, with a Download button; nothing switches
+  without a press. Asked by the author.
 - **Languages**: several preferred languages instead of one plus Automatic; a translate-to-English
   switch (Whisper's translate task).
 - **Microphone picker** in the dictation settings.
