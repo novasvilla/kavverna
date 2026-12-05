@@ -210,6 +210,15 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       moving focus while speaking; a long hands-free dictation; switching the utility off frees
       the model.
 
+### P4b. Dictation in the panel (asked by the author after first use)
+
+- [ ] P4b.1 Pill redesign after the first try: compact capsule that grows with the words, a real
+      flame flickering like fire in a cave with its light on the pill, clean enter and exit,
+      and a muted-microphone state (the author's first test failed silently on a muted mic).
+- [ ] P4b.2 A Dictation card on the panel's Tools page beside the other tools: on/off, state,
+      model in use with a quick switch among installed models and Download for the
+      recommended one, language, the `Meta+H` hint, and a link to the full settings section.
+
 ### P5. Packaging
 
 - [x] P5.1 CI: whisper.cpp with Vulkan builds (cmake, vulkan-headers, spirv-headers, shaderc);
@@ -285,6 +294,9 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05: first real use: dictation works (the first failure was a muted microphone); the
+  pill was judged ugly and is being redesigned (P4b.1); the author asked for a Dictation card
+  in the panel's Tools page so models and language are at hand without Settings (P4b.2).
 - 2026-12-05: the author wants the finished work installed from a GitHub release so a friend can
   update too; added part 4, Release.
 - 2026-12-05: core API settled during review: the session hands the recognizer back
