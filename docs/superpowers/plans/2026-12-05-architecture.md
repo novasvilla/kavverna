@@ -65,9 +65,9 @@ Interfaces:
       (`kavverna-agents`, `kavverna-switch`); `main.rs` calls `utilities::serve`.
 - [x] A3.3 Vitals (`kavverna-vitals`) and process folds (`kavverna-procs`).
 - [x] A3.4 Mixer (`kavverna-mixer`).
-- [ ] A3.5 Awake loop (`kavverna-awake`): channel per start, `KeepAwake` as `Option`, tray resets
+- [x] A3.5 Awake loop (`kavverna-awake`): channel per start, `KeepAwake` as `Option`, tray resets
       on stop.
-- [ ] A3.6 Auto-clear session watch (abort in `stop`) and transform joining `wanted_in`.
+- [x] A3.6 Auto-clear session watch (abort in `stop`) and transform joining `wanted_in`.
 - [ ] A3.7 Switches in the interface: `features_view` gains `switched_on` and
       `choose_switched_on(id, on)`; a Toggle row per new key in its Settings section; panel pages
       show "switched off" with the toggle, as the clipboard page does; Transform buttons hide.
