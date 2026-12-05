@@ -9,21 +9,18 @@ Master plan for three pieces of work, in the author's order:
 When something changes, it goes into the Replan log at the bottom and the phases are edited to
 match. Nothing here is silently overwritten.
 
-## Status on 2026-12-05, evening
+## Status on 2026-12-06, night
 
 | Objective | Done | Missing |
 |---|---|---|
-| 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, models already in other apps' folders adopted by reflink after their checksum (P3.4), Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | P4b.4: the pill's flame becomes the logo's campfire in the theme's colours. By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
-| 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update" in Settings, the tray and one notification, root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). | Task 5: by hand with two real releases (R4, R5). |
-| 3. Architecture | A3 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`; agent usage, vitals, process folds, the mixer, the awake loop, the auto-clear session watch and clipboard transform start and stop with their switches; one switch per utility in Settings). A4 (synthetic input out of keep-awake). A1 (pages and wiring in one place, Settings split per section). A2 (one action table for shortcuts and tray, D-Bus answers unchanged per D16). | A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
-| 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
-| 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
+| 1. Dictation | Core and app (reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, load on demand and idle unload, spoken punctuation, vocabulary, `Meta+H` hold or tap, paste where dictation started, verified downloads, Settings section, pill with Kavverna's campfire in the theme's colours (P4b.4, rim on Torch light), Tools card, stop after silence, muted-microphone notice, models other apps downloaded adopted by reflink (P3.4), `turbo-q5` for 2-4 GiB cards (P3.5). Installed locally at `802593d`. | By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, silence auto-stop with the author's microphone, pill buttons, `nvidia-smi` after switching off (needs a reboot: NVIDIA driver 620.85 installed, 620.73 loaded), one real Download. |
+| 2. Self-update | Tasks 1-4 (reviewed, three fix rounds): network crate, updates crate, signed releases, shell wiring with root-side re-verification, rollback through `pacman -U` on a root-verified kept package, stepping fully aside during the watch. Off by default. | Task 5 by hand with real releases (R4, R5). |
+| 3. Architecture | A3, A1, A2 (reviewed). | A6 (candidates 5 and 6). A5 not needed. |
+| 3b. Tools page | T1 quick toggles, T3 `Meta+K` guide (in review). | By hand by the author: dark mode, night light, lock, screens off, eject, the guide on screen. T2 file transcription goes in `v0.7.1`. |
+| 4. Release | Nothing yet. | R1 the author's staged work on `main`; R2 CI green; R3 `v0.7.0` (card before push and tag); R4 install from GitHub; R5 `v0.7.1` proves self-update; R6 docs, website, LinkedIn folder. |
 
-Order from here (D19; the author: finish the architecture and what is pending, other models in a
-later version): self-update Task 4, P3.5, campfire (P4b.4), quick toggles (T1), `Meta+K` guide
-(T3), A6 (A5 only if an overlay needs drag; the guide does not), by-hand checks, release
-`v0.7.0`; then file transcription (T2) and `v0.7.1` through self-update. A3, A1, A2 and P3.4
-are done. The handoff for a
+Order from here: A6, by-hand checks with the author, release `v0.7.0`; then file transcription
+(T2) and `v0.7.1` through self-update; then R6. The handoff for a
 fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
 
 ## Why
