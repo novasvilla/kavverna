@@ -298,6 +298,9 @@ author's machine:
       job publishes the package.
 - [ ] R4. The author installs from the published GitHub release, not from a local build, and
       confirms it is the new version; then a friend updates the same way.
+- [ ] R5. A second release (`v0.7.1`) proves self-update for real: the installed `v0.7.0` with
+      updates switched on finds it, shows "Restart to update", applies it with one password
+      prompt; a deliberately broken release afterwards rolls back on its own.
 
 Pushing to `main`, tagging and publishing are asked for at that moment, never assumed.
 
@@ -315,6 +318,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05: the author wants the finished work installed from the published release for a real
+  test; self-update needs a second release to be tested (R5).
 - 2026-12-05: the author chose pacman for self-update (D13) and staged updates with a notice
   (D14); C12 rewritten for pacman: apply on the button, supervise and roll back from the old
   process.
