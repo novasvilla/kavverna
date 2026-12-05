@@ -170,19 +170,19 @@ including load:
 
 The smallest slice of the architecture work that dictation stands on. The rest waits for part 3.
 
-- [ ] P1.1 Shortcuts carry press and release, not only a press (part of A2).
+- [x] P1.1 Shortcuts carry press and release, not only a press (part of A2).
 - [ ] P1.2 A utility's thread starts and stops with its enable key, applied to dictation
       first (part of A3, and D9).
-- [ ] P1.3 Synthetic input moves out of keep-awake into a `desktop/` crate backed by fake input
+- [x] P1.3 Synthetic input moves out of keep-awake into a `desktop/` crate backed by fake input
       (A4). Mouse jiggle uses it; ydotool leaves the selftest.
 
 ### P2. Dictation core (new crates, no Qt)
 
-- [ ] P2.1 `features/dictation`: microphone capture through PipeWire at 16 kHz mono, the live
+- [x] P2.1 `features/dictation`: microphone capture through PipeWire at 16 kHz mono, the live
       loop (decode every ~0.5 s, settle words two passes agree on, bounded window C11), the
       final pass, vocabulary prompt (C7), spoken punctuation (C9), cancel. Tested headless
       against WAV fixtures; tests needing a model file carry `#[ignore]` and say so.
-- [ ] P2.2 Engine adapter over `whisper-rs` (Vulkan + CPU): device choice (D7, C10), load on
+- [x] P2.2 Engine adapter over `whisper-rs` (Vulkan + CPU): device choice (D7, C10), load on
       demand, unload after idle (C2).
 - [ ] P2.3 Paste path in the clipboard feature's Wayland code: clipboard and primary set, chord
       sent through the P1.3 crate, clipboard restored (C5).
@@ -265,6 +265,9 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: dictation core done (8 tasks, reviewed). Part 3's wiring consolidation (A1) moves
+  after dictation reaches the app, so the author can dictate sooner; dictation is wired with
+  today's per-utility pattern and A1 absorbs it. Plan: 2026-12-05-dictation-in-the-app.md.
 - 2026-12-05: the author chose the bottom-centred pill and no mockup round (D11).
 - 2026-12-05: the author made self-update opt-in, off by default (D10).
 - 2026-12-05: P0.5 and P0.6 done. Shift+Insert works everywhere tested, and refocusing the
