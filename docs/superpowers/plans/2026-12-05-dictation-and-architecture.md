@@ -1,0 +1,259 @@
+# Dictation, self-update and the shell's architecture
+
+Master plan for three pieces of work, in the author's order:
+
+1. **Dictation** with Whisper, including the in-app model manager it needs.
+2. **Self-update** from GitHub with automatic fallback.
+3. **Architecture improvements** from the review of 2026-12-05.
+
+When something changes, it goes into the Replan log at the bottom and the phases are edited to
+match. Nothing here is silently overwritten.
+
+## Why
+
+The author wants to talk to the computer and have the words land in whatever has focus: a
+terminal running a coding agent, a document, a browser field. An earlier attempt (a separate
+Python daemon) typed the text one key at a time through `ydotool type`: slow, broken by any
+focus change while it typed, and wrong for `ñ` and accented letters on a Spanish layout.
+
+## Decisions by the author
+
+- **D1. Order:** dictation first and most urgent, then self-update, then architecture work.
+  Architecture work that dictation needs to land cleanly comes in as part of dictation.
+- **D2. Live words.** While speaking, an overlay shows words as they are recognised: tentative
+  faded, settled solid. When dictation ends the whole text is pasted at once, never typed key
+  by key.
+- **D3. Whisper, managed in the app.** Models are downloaded, deleted and switched from
+  Kavverna. Users never fetch a model by hand.
+- **D4. Nothing to install apart from Kavverna.** No `whisper-cpp`, no `ydotool` daemon, no
+  `wl-copy`. Only open source libraries built into the app. Build tools (cmake, Vulkan headers,
+  SPIR-V headers, glslc) are for CI and packagers only.
+- **D5. The no-network promise changes.** The network is used for exactly two things: a model
+  download the user asked for, and self-update from GitHub releases. README and
+  `docs/PRIVACY.md` say so in the same change that adds the code.
+- **D6. Self-update with fallback.** If a new version crashes, Kavverna goes back to the
+  previous one by itself.
+- **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
+  elsewhere.
+- **D8. A recommended model per machine**, from the card found and the dictation language.
+- **D9. Utilities unload when switched off.** Said in the author's own dictation test:
+  switching a utility off should free its memory, and it should always be removable.
+
+## Calls by the implementer, open to correction
+
+- **C1. Engine: whisper.cpp linked in through `whisper-rs` (feature `vulkan`), plus CPU.**
+  CUDA is NVIDIA's closed runtime and serves one vendor; Vulkan is open, drives NVIDIA, AMD and
+  Intel from one binary and runs on the NVIDIA card here. Pending P0.2's comparison; if Vulkan
+  is far slower than CUDA, it goes back to the author.
+- **C2. Model loaded on key press, unloaded after idle.** Load takes 0.6 s (turbo) to 1.0 s
+  (large-v3) with CUDA, hidden behind the first second of speech. Nothing holds 1.6 to 3 GB of
+  video memory while idle. Vulkan load times to be measured.
+- **C3. One key, two gestures.** Hold to talk, release to paste; a short tap starts hands-free
+  dictation and a second tap ends it. KGlobalAccel reports press, repeat and release (seen
+  live with busctl), so it is a normal KDE shortcut. Default `Ctrl+Alt+D`, checked against
+  existing bindings first.
+- **C4. Paste where focus is at the end, in the first version.** Pasting once instead of typing
+  already fixes the complaint. Refocusing the window dictation started in is attempted in
+  P0.6; it ships only if KWin offers a clean route.
+- **C5. Paste through the clipboard, then restore it.** Set clipboard and primary with
+  Kavverna's own data-control code, send one paste chord, then restore the previous content
+  after a short delay. Whether a `send` event can time the restore is unproven, because
+  clipboard managers read every new offer too (P0.7). The dictation stays in history, so a
+  paste that lands wrong is recoverable with `Ctrl+Alt+V`.
+- **C6. Keystrokes through KWin's fake input protocol, not ydotool.** KWin grants
+  `org_kde_kwin_fake_input` to clients whose desktop file lists it in
+  `X-KDE-Wayland-Interfaces` (KDE Connect and the KDE portal do). Mouse jiggle moves to it as
+  well, so ydotool leaves Kavverna. Verified in P0.4.
+- **C7. Custom vocabulary.** The models wrote "Kavverna" as "Cabrera" and "caverna", "pactl"
+  as "pack T1", "PipeWire" as "PyWire". A word list in settings becomes Whisper's initial
+  prompt.
+- **C8. Input level always visible.** The overlay shows the microphone level and says when
+  nothing is arriving. The default microphone here is a filter chain whose noise gate outputs
+  exact zeros on silence, so "zeros" alone does not mean a broken microphone.
+- **C9. Spoken punctuation.** The author said "coma" aloud while dictating. Spanish and English
+  commands for comma, full stop, new line and new paragraph are replaced after transcription.
+- **C10. A graphics card override** in settings for the rare machine where the automatic choice
+  is wrong.
+- **C11. Bounded live window.** The live preview re-decodes at most the last ~25 s that are not
+  yet settled; settled text is kept and not re-decoded. Cost stays flat in long hands-free
+  dictation.
+- **C12. Self-update installs into user space, never over pacman's files.** Updates go to
+  `$XDG_DATA_HOME/kavverna/releases/<version>/`; the packaged binary is the launcher and last
+  fallback. Releases are signed with an ed25519 key whose public half is built into the app. A
+  version must reach healthy (tray registered, panel loaded) to be kept; two failed starts send
+  it back to the previous one and mark it bad. Provisional until its design pass.
+
+## Measured so far
+
+On the author's machine (RTX 5070 12 GB, Ryzen 7 9700X, KWin 6.8.3).
+
+Synthetic Spanish, 18 s, CUDA:
+
+| Model | Load | Transcribe, warm | Live pass at 15 s of audio |
+|---|---|---|---|
+| large-v3-turbo | 0.6 s | 0.3 s | 160 ms |
+| large-v3 | 1.0 s | 0.7 s | 600 ms |
+
+Real voice, 22 s takes read aloud, word error rate on the two scripted takes, seconds per take
+including load:
+
+| Model | Backend | s/take | Take 1 | Take 2 |
+|---|---|---|---|---|
+| large-v3 | CUDA | 1.39 | 11.4% | 10.0% |
+| large-v3 | Vulkan, NVIDIA | 1.83 | 11.4% | 10.0% |
+| turbo | CUDA | 0.80 | 8.6% | 12.5% |
+| turbo | Vulkan, NVIDIA | 0.70 | 8.6% | 12.5% |
+| turbo q5_0 | Vulkan, NVIDIA | 1.72 | 8.6% | 12.5% |
+| turbo q5_0 | Vulkan, AMD iGPU | 8.72 | 8.6% | 12.5% |
+| turbo q5_0 | CPU, 8 threads | 8.01 | 8.6% | 12.5% |
+| small | Vulkan, AMD iGPU | 2.22 | 14.3% | 7.5% |
+| small | CPU, 8 threads | 1.81 | 14.3% | 7.5% |
+| base | CPU, 8 threads | 1.06 | 28.6% | 12.5% |
+
+(With VAD and the vocabulary prompt.) What it settles:
+
+- **C1 holds.** Vulkan on the NVIDIA card matches CUDA for turbo; large-v3 is slower there but
+  is not the default. No CUDA.
+- **Turbo is the default model.** Same accuracy as large-v3 on this voice at half the time,
+  and the only large model fast enough for the live preview.
+- **Recommendation table (D8), first version:** a dedicated card with 4 GB or more gets turbo;
+  an integrated card or CPU only gets small (turbo takes 8 s per 22 s take there). Base only
+  below that. Multilingual models for any language that is not English.
+- **Remaining errors are not the model's size:** most are proper nouns and tool names (C7) and
+  the spoken "coma" (C9). The vocabulary prompt alone did not fix "pactl" or "Kavverna";
+  C7 also needs replacement rules after transcription.
+
+## How the work runs
+
+- **Base:** 121 files are staged on `main` and not committed. That work is the author's. The
+  branches below start from a commit made out of a snapshot of the index (`write-tree` and
+  `commit-tree`), which leaves `main`'s HEAD and index untouched. When the author commits that
+  work, the branches are rebased onto it.
+- **Worktrees:** one per track, so tracks never share a working tree.
+- **One heavy build at a time.** Every cargo or cmake build runs under
+  `flock /tmp/kavverna-build.lock`. Check `free -h` before each one; if swap is above 22 GiB or
+  less than 6 GiB is available, wait.
+- **CI rules hold:** `cargo test --workspace --exclude kavverna-shell` passes and every build
+  runs with `RUSTFLAGS="-D warnings"`.
+
+## 1. Dictation
+
+### P0. Spike (throwaway, nothing in the repository)
+
+- [x] P0.1 Speed of turbo and large-v3 with CUDA on synthetic audio.
+- [x] P0.2 Real voice, done. See "Real voice" under Measured so far.
+- [x] P0.3 Live latency, done. Turbo stays under 450 ms per pass up to 48 s on both backends;
+      large-v3 reaches 1.4 to 1.5 s, too slow to feel live.
+- [x] P0.4 Fake input works on KWin 6.8.3: a throwaway client bound `org_kde_kwin_fake_input`
+      (advertised at version 6), sent Ctrl+Alt+K with `keyboard_key`, and KGlobalAccel reported
+      press and release. It worked even without the desktop file entry; Kavverna declares it
+      anyway (P5.3) in case a later KWin enforces it.
+- [ ] P0.5 Which paste chord each target accepts (Ghostty, Konsole, Kate, Firefox, Edge,
+      VS Code): Shift+Insert with clipboard and primary both set, Ctrl+V, Ctrl+Shift+V.
+- [ ] P0.6 Refocusing a remembered window on KWin (scripting or window management protocol).
+- [ ] P0.7 What reads a new clipboard offer (Kavverna's watcher, Klipper). The existing
+      data-control code already offers both clipboard and primary (`selection.rs`).
+- [ ] P0.8 One take through the default microphone (the filter chain) instead of the raw device.
+
+### P1. What dictation needs from the shell
+
+The smallest slice of the architecture work that dictation stands on. The rest waits for part 3.
+
+- [ ] P1.1 Shortcuts carry press and release, not only a press (part of A2).
+- [ ] P1.2 A utility's thread starts and stops with its enable key, applied to dictation
+      first (part of A3, and D9).
+- [ ] P1.3 Synthetic input moves out of keep-awake into a `desktop/` crate backed by fake input
+      (A4). Mouse jiggle uses it; ydotool leaves the selftest.
+
+### P2. Dictation core (new crates, no Qt)
+
+- [ ] P2.1 `features/dictation`: microphone capture through PipeWire at 16 kHz mono, the live
+      loop (decode every ~0.5 s, settle words two passes agree on, bounded window C11), the
+      final pass, vocabulary prompt (C7), spoken punctuation (C9), cancel. Tested headless
+      against WAV fixtures; tests needing a model file carry `#[ignore]` and say so.
+- [ ] P2.2 Engine adapter over `whisper-rs` (Vulkan + CPU): device choice (D7, C10), load on
+      demand, unload after idle (C2).
+- [ ] P2.3 Paste path in the clipboard feature's Wayland code: clipboard and primary set, chord
+      sent through the P1.3 crate, clipboard restored (C5).
+
+### P3. Model manager (needed before dictation can ship: D3, D4)
+
+- [ ] P3.1 Curated list (tiny, base, small, medium, large-v3-turbo, large-v3, quantised
+      variants) with sizes and SHA-256; download with progress and resume, checksum verified,
+      atomic rename; delete; switch. Pure Rust HTTP and TLS (no OpenSSL, no curl).
+- [ ] P3.2 Recommendation by card and language (D8), from the P0.2 table.
+- [ ] P3.3 README and PRIVACY wording (D5).
+
+### P4. Dictation in the shell
+
+- [ ] P4.1 Shortcut with hold and tap (C3).
+- [ ] P4.2 Overlay as a layer surface that never takes keyboard focus (like the shelf's edge
+      strip): live words, level meter (C8), states listening, thinking, pasted, copied,
+      cancelled. Every colour and size from `Theme.qml`, no explanatory text. Design pass with
+      mockups and reference apps before building.
+- [ ] P4.3 Settings: language, model (with the P3 manager), vocabulary, card override.
+- [ ] P4.4 Catalogue entry, `--selftest` lines for the Vulkan device and the model.
+- [ ] P4.5 By hand: dictating into Ghostty with a coding agent, Kate and a browser field;
+      moving focus while speaking; a long hands-free dictation; switching the utility off frees
+      the model.
+
+### P5. Packaging
+
+- [ ] P5.1 CI: whisper.cpp with Vulkan builds (cmake, vulkan-headers, spirv-headers, shaderc);
+      tests of the new crates run.
+- [ ] P5.2 PKGBUILD `makedepends` and `depends` (vulkan-icd-loader), `.SRCINFO`, checksum.
+- [ ] P5.3 Desktop file declares `X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`.
+
+## 2. Self-update
+
+Own design pass first (C12 is provisional), then:
+
+- [ ] U1. Signed release artefacts in CI. Signing key stored in the vault, with a printed
+      recovery copy.
+- [ ] U2. Update check against GitHub releases, a setting to turn it off.
+- [ ] U3. Staged install into user space, launcher picks the newest healthy version.
+- [ ] U4. Health mark and automatic rollback after two failed starts; the bad version is never
+      offered again.
+- [ ] U5. Verified by hand: an update applies; a deliberately crashing release rolls back.
+
+## 3. Architecture improvements
+
+From the read-only review of 2026-12-05 (module, interface, seam, adapter, depth, leverage,
+locality). P1 already takes the parts dictation needs.
+
+- [ ] A1. Gather what a utility wires up in one place inside the shell (candidate 1). Stays
+      inside the shell: no registry or trait, since the removed `feature-runtime` crate is not
+      coming back.
+- [ ] A2. One action table for shortcut, tray and D-Bus, with one rule for "installed"
+      (candidate 2, finishing P1.1).
+- [ ] A3. Every utility starts and stops with its enable key (candidate 3, finishing P1.2).
+- [ ] A4. Done in P1.3 (candidate 7).
+- [ ] A5. Screen geometry and drag shared by panel, shelf and overlay (candidate 4), if the
+      overlay needs it.
+- [ ] A6. Candidates 5 and 6, after the above.
+
+| # | Candidate | Main files | Friction | Strength |
+|---|---|---|---|---|
+| 1 | Gather what a utility wires up in the shell | main.rs, settings.rs, shortcuts.rs, tray.rs, remote.rs, panel.rs, selftest.rs, build.rs, main.qml, SettingsPage.qml | A new utility touches ~14 files, 20+ points; the id appears in ~57 QML literals; grouping repeated by hand | Strong |
+| 2 | One action table for shortcut, tray and D-Bus | shortcuts.rs, tray.rs, remote.rs, kde-bridge/shortcuts.rs | Each action wired three times with three rules for "installed"; shortcuts carry only a press as a String | Strong |
+| 3 | A lifecycle that honours the enable keys | descriptor.rs and every `*_state.rs` | 9 of 14 enable keys never read (verified by grep); only the clipboard starts and stops with its setting | Strong |
+| 4 | Screen geometry and ghost drag | panel.rs, shelf_view.rs, panel_anchor.rs, main.qml | Drag code copied between panel and shelf; an overlay would be the third copy | Worth exploring |
+| 5 | Keep-awake, jiggle and theme out of KavvernaPanel | panel.rs | 41 properties, 30 invokables, most `choose_*` only forward | Worth exploring |
+| 6 | Qt-free logic out of the Qt crate | process_state.rs, process_view.rs, clipboard_view.rs | Ranking, text and JSON only need `crate::panel`; CI clippy skips the shell | Worth exploring |
+| 7 | ydotool out of keep-awake | mouse_jiggle.rs | Dictation would depend on keep-awake or duplicate input synthesis | Promoted by D4 |
+
+## Ideas, not committed
+
+Transcribing video and audio files to `.srt`, `.vtt` or text with timestamps (from the shelf or
+the panel). Translating to English. Live captions of whatever is playing. A history of
+dictations. A port to Windows, mentioned by the author as "later".
+
+## Replan log
+
+- 2026-12-05: plan written. P0 in progress.
+- 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
+- 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: the author set three pieces of work (dictation, self-update, architecture).
+  The model manager moved into dictation because users must not fetch models by hand. File
+  transcription moved to ideas. Only the architecture slices dictation needs (P1) run before
+  dictation; the rest is part 3.
