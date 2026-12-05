@@ -19,9 +19,11 @@ match. Nothing here is silently overwritten.
 | 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
 | 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
 
-Order from here (D19): A1, A2, self-update Task 4, campfire (P4b.4), quick toggles (T1),
-`Meta+K` guide (T3), by-hand checks, release `v0.7.0`; then file transcription (T2) and `v0.7.1`
-through self-update. The handoff for a
+Order from here (D19; the author: finish the architecture and what is pending, other models in a
+later version): self-update Task 4, P3.5, campfire (P4b.4), quick toggles (T1), `Meta+K` guide
+(T3), A6 (A5 only if an overlay needs drag; the guide does not), by-hand checks, release
+`v0.7.0`; then file transcription (T2) and `v0.7.1` through self-update. A3, A1, A2 and P3.4
+are done. The handoff for a
 fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
 
 ## Why
@@ -429,6 +431,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: the author is happy with turbo; engines beyond Whisper wait for a later
+  version. A6 joins `v0.7.0` after the tools.
 - 2026-12-05 evening: P3.5, `turbo-q5` recommended for 2-4 GiB cards.
 - 2026-12-05 evening: the author chose to adopt every model found and keep the four; a newer
   whisper.cpp is noted under Next version.
