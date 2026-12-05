@@ -367,19 +367,18 @@ impl Watcher {
                             .and_then(|wanted| {
                                 // Our own offer is answered from memory. Reading it through the
                                 // compositor would wait on this same thread to serve it, and
-                                // the wait would win.
-                                if types
+                                // the wait would win. The markers alone do not say which
+                                // watcher set it: every watcher in the process carries them.
+                                let marked = types
                                     .iter()
-                                    .any(|offered| offered == OWN_MARKER || offered == OWN_COPY)
-                                {
-                                    self.clipboard_source
-                                        .as_ref()
-                                        .and_then(|source| {
-                                            self.served.get(&source.id().protocol_id())
-                                        })
-                                        .cloned()
-                                } else {
-                                    receive(offer, &wanted, MAX_TEXT_BYTES, conn)
+                                    .any(|offered| offered == OWN_MARKER || offered == OWN_COPY);
+                                let ours = self
+                                    .clipboard_source
+                                    .as_ref()
+                                    .and_then(|source| self.served.get(&source.id().protocol_id()));
+                                match ours {
+                                    Some(bytes) if marked => Some(bytes.clone()),
+                                    _ => receive(offer, &wanted, MAX_TEXT_BYTES, conn),
                                 }
                             }),
                     },

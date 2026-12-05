@@ -348,3 +348,22 @@ fn our_own_offer_can_be_asked_for_its_text() {
     let answer = watcher.ask_current(Some("text/plain;charset=utf-8"));
     assert_eq!(answer.content.as_deref(), Some("ours".as_bytes()), "our own offer did not answer");
 }
+
+/// Every watcher in the process marks what it sets, so one must still read another's offer
+/// through the compositor rather than look for it in its own memory.
+#[test]
+#[ignore = "needs a live compositor offering ext-data-control"]
+fn another_watchers_offer_can_be_asked_for_its_text() {
+    let _guard = one_at_a_time();
+    let _restore = RestoredClipboard::save();
+
+    let (asker, _) = watching();
+    let (setter, events) = watching();
+
+    setter.offer(Selection::Clipboard, Payload::Text("theirs".into()));
+    let _ = events.recv_timeout(PATIENCE);
+    std::thread::sleep(Duration::from_millis(400));
+
+    let answer = asker.ask_current(Some("text/plain;charset=utf-8"));
+    assert_eq!(answer.content.as_deref(), Some("theirs".as_bytes()), "the other offer was lost");
+}
