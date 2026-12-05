@@ -145,6 +145,8 @@ pub enum DownloadError {
     Interrupted,
     #[error("the downloaded file does not match its published checksum")]
     Checksum,
+    #[error("the model source is not https")]
+    Insecure,
     #[error("the download was cancelled")]
     Cancelled,
     #[error("could not write the model: {0}")]
@@ -155,6 +157,7 @@ impl From<ureq::Error> for DownloadError {
     fn from(error: ureq::Error) -> Self {
         match error {
             ureq::Error::StatusCode(code) => Self::Status(code),
+            ureq::Error::RequireHttpsOnly(_) => Self::Insecure,
             other => Self::Network(other.to_string()),
         }
     }
@@ -164,12 +167,25 @@ const CHUNK: usize = 64 * 1024;
 
 /// Fetches `base_url` + the model's file into the store, resuming an earlier `.part` and moving
 /// it into place only once its SHA-256 matches. `progress` gets bytes held and bytes expected.
+/// Only https is followed, redirects included.
 pub fn download(
+    store: &ModelStore,
+    model: &Model,
+    base_url: &str,
+    progress: impl FnMut(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), DownloadError> {
+    transfer(store, model, base_url, progress, cancel, true)
+}
+
+/// `https_only` is off only for the plain-HTTP server the tests run.
+fn transfer(
     store: &ModelStore,
     model: &Model,
     base_url: &str,
     mut progress: impl FnMut(u64, u64),
     cancel: &AtomicBool,
+    https_only: bool,
 ) -> Result<(), DownloadError> {
     fs::create_dir_all(&store.0)?;
     fs::set_permissions(&store.0, fs::Permissions::from_mode(0o700))?;
@@ -180,8 +196,8 @@ pub fn download(
         held = 0;
     }
     if held < model.bytes {
-        held =
-            fetch(model, &format!("{base_url}{}", model.file), &part, held, &mut progress, cancel)?;
+        let url = format!("{base_url}{}", model.file);
+        held = fetch(model, &url, &part, held, &mut progress, cancel, https_only)?;
     }
     if held < model.bytes {
         return Err(DownloadError::Interrupted);
@@ -202,8 +218,10 @@ fn fetch(
     mut held: u64,
     progress: &mut impl FnMut(u64, u64),
     cancel: &AtomicBool,
+    https_only: bool,
 ) -> Result<u64, DownloadError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(https_only)
         .user_agent(format!("Kavverna/{}", env!("CARGO_PKG_VERSION")))
         .timeout_resolve(Some(Duration::from_secs(15)))
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -219,6 +237,12 @@ fn fetch(
     let mut response = request.call()?;
     let resumed = match response.status().as_u16() {
         206 if held > 0 && resumes_at(&response, held) => true,
+        // Keeping the `.part` would meet the same mismatch on every retry.
+        206 if held > 0 => {
+            drop(response);
+            fs::remove_file(part)?;
+            return fetch(model, url, part, 0, progress, cancel, https_only);
+        }
         200 => false,
         code => return Err(DownloadError::Status(code)),
     };
@@ -280,6 +304,9 @@ fn sha256_of(path: &Path) -> io::Result<String> {
     }
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
+
+#[cfg(test)]
+mod served;
 
 #[cfg(test)]
 mod tests {
