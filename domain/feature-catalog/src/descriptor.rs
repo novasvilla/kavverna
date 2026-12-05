@@ -188,6 +188,15 @@ impl Feature {
                 readiness: Readiness::Built,
                 enable_keys: &["mouse-jiggle.enabled"],
             },
+            Self::Dictation => Descriptor {
+                title: "Dictation",
+                summary: "Speak and have the words pasted where you are typing",
+                group: Group::Tools,
+                icon: "audio-input-microphone",
+                energy: EnergyProfile::Idle,
+                readiness: Readiness::Built,
+                enable_keys: &["dictation.enabled"],
+            },
             Self::FanControl => Descriptor {
                 title: "Fan control",
                 summary: "Manual speeds and temperature curves with live RPM.",

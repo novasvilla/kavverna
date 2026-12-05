@@ -53,6 +53,21 @@ pub const SHELF_POSITION: &str = "shelf.position";
 /// Which palette dresses the panel. Doubles as the themes feature's enable key: removing the
 /// feature applies the torch and leaves the choice waiting here.
 pub const THEME: &str = enable_key(Feature::Themes);
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_ENABLED: &str = enable_key(Feature::Dictation);
+/// File name of the chosen model in the model directory. Empty for none chosen.
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_MODEL: &str = "dictation.model";
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_LANGUAGE: &str = "dictation.language";
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_WORDS: &str = "dictation.words";
+/// One entry per replacement, "alias<TAB>word".
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_REPLACEMENTS: &str = "dictation.replacements";
+/// The capture card the microphone opens.
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_CARD: &str = "dictation.card";
 /// Where the panel opens: 0 beside the tray icon, 1 where it was left, 2 the bottom right
 /// corner the panel has always used.
 pub const PLACEMENT: &str = "placement";
@@ -122,6 +137,14 @@ pub const APPEARANCE_DEFAULT: i64 = 0;
 
 /// The torch is the look Kavverna has always had, so an absent key changes nothing.
 pub const THEME_DEFAULT: &str = "torch";
+
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_MODEL_DEFAULT: &str = "";
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_LANGUAGE_DEFAULT: &str = "es";
+/// -1 picks the card automatically.
+#[expect(dead_code, reason = "read once the dictation thread starts")]
+pub const DICTATION_CARD_DEFAULT: i64 = -1;
 
 pub const SHELF_EDGE_STRIP_DEFAULT: bool = true;
 /// Parked items are deliberate; a shelf that forgot them at logout would defeat the parking.
