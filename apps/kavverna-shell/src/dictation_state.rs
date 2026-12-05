@@ -14,8 +14,11 @@ use std::time::{Duration, Instant};
 const TICK: Duration = Duration::from_millis(100);
 /// A press released sooner than this was a tap, and the dictation runs until the next press.
 const TAP: Duration = Duration::from_millis(350);
-/// The session reports every 50 ms while it records, so this much quiet means it stopped.
-const STALLED: Duration = Duration::from_millis(1500);
+/// A slow live pass delays progress without losing audio, so only audio itself going quiet, or
+/// progress gone for far longer than any pass, means the microphone failed.
+const NO_AUDIO: Duration = Duration::from_secs(2);
+/// A drain error ends the session's progress altogether.
+const NO_PROGRESS: Duration = Duration::from_secs(5);
 const SHOWN: Duration = Duration::from_millis(900);
 const SHOWN_LONGER: Duration = Duration::from_secs(3);
 const LIVE_EVERY: Duration = Duration::from_millis(500);
@@ -220,7 +223,12 @@ struct Choice {
 struct Taking {
     dictation: Dictation,
     started: Instant,
-    heard: Instant,
+    progressed: Instant,
+    since_audio: Duration,
+}
+
+fn stalled(since_audio: Duration, since_progress: Duration) -> bool {
+    since_audio > NO_AUDIO || since_progress >= NO_PROGRESS
 }
 
 struct On {
@@ -254,7 +262,8 @@ impl On {
                 let Some(taking) = self.taking.as_mut() else {
                     return;
                 };
-                taking.heard = now;
+                taking.progressed = now;
+                taking.since_audio = progress.since_audio;
                 publish(
                     Snapshot {
                         phase: Phase::Listening,
@@ -283,7 +292,9 @@ impl On {
     }
 
     fn tick(&mut self, now: Instant, on_change: &dyn Fn()) {
-        if self.taking.as_ref().is_some_and(|taking| now.duration_since(taking.heard) >= STALLED) {
+        if self.taking.as_ref().is_some_and(|taking| {
+            stalled(taking.since_audio, now.duration_since(taking.progressed))
+        }) {
             tracing::error!("the dictation stopped hearing the microphone");
             self.cancel(on_change);
             self.show(Phase::Failed, SHOWN_LONGER, on_change);
@@ -338,7 +349,8 @@ impl On {
             let _ = events.send(Event::Progress(p));
         });
         let now = Instant::now();
-        self.taking = Some(Taking { dictation, started: now, heard: now });
+        self.taking =
+            Some(Taking { dictation, started: now, progressed: now, since_audio: Duration::ZERO });
     }
 
     fn finish(&mut self, events: &Receiver<Event>, on_change: &dyn Fn()) {
@@ -515,6 +527,22 @@ mod tests {
         trigger.pressed(start);
         assert_eq!(trigger.pressed(at(start, 400)), Action::Nothing);
         assert_eq!(trigger.released(at(start, 800)), Action::Finish);
+    }
+
+    #[test]
+    fn a_slow_live_pass_alone_is_not_a_stall() {
+        assert!(!stalled(Duration::from_millis(100), Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn audio_that_stopped_arriving_is_a_stall() {
+        assert!(stalled(Duration::from_millis(2100), Duration::from_millis(50)));
+        assert!(!stalled(Duration::from_secs(2), Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn progress_gone_for_five_seconds_is_a_stall() {
+        assert!(stalled(Duration::ZERO, Duration::from_secs(5)));
     }
 
     fn blank() -> Preferences {
