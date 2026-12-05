@@ -14,7 +14,8 @@ mod whisper;
 pub use engine::Engine;
 pub use microphone::Microphone;
 pub use models::{
-    CATALOGUE, DownloadError, MODEL_SOURCE, Model, ModelStore, VAD, VAD_SOURCE, download, recommend,
+    AdoptError, CATALOGUE, DownloadError, ELSEWHERE, MODEL_SOURCE, Model, ModelStore, Placement,
+    VAD, VAD_SOURCE, download, elsewhere, elsewhere_in, recommend,
 };
 pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};

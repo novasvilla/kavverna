@@ -194,6 +194,7 @@ impl qobject::DictationView {
         if dictation_state::hardware().is_none() {
             dictation_state::send(Command::Survey);
         }
+        dictation_state::send(Command::LookElsewhere);
     }
 
     fn download(self: Pin<&mut Self>, id: &QString) {
@@ -258,8 +259,14 @@ impl qobject::DictationView {
         });
         if let Some(store) = ModelStore::local() {
             let in_use = dictation_state::model();
-            let models = rows(&store, in_use.as_deref(), recommended, snapshot.download.as_ref())
-                .to_string();
+            let models = rows(
+                &store,
+                in_use.as_deref(),
+                recommended,
+                snapshot.download.as_ref(),
+                &snapshot.found,
+            )
+            .to_string();
             if self.models_json().to_string() != models {
                 self.as_mut().set_models_json(QString::from(&models));
             }
@@ -299,22 +306,30 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
-/// One row per catalogued model. `progress` is -1 unless that model is downloading.
+fn fraction(held: u64, total: u64) -> f64 {
+    if total > 0 { held as f64 / total as f64 } else { 0.0 }
+}
+
+/// One row per catalogued model. `progress` is -1 unless that model is downloading, and
+/// `found` is -1 unless it was found on disk and is being checked.
 fn rows(
     store: &ModelStore,
     in_use: Option<&Path>,
     recommended: Option<&str>,
     download: Option<&(String, u64, u64)>,
+    found: &[(String, u64, u64)],
 ) -> Value {
     CATALOGUE
         .iter()
         .map(|model| {
             let progress = match download {
-                Some((id, held, total)) if id == model.id && *total > 0 => {
-                    *held as f64 / *total as f64
-                }
+                Some((id, held, total)) if id == model.id && *total > 0 => fraction(*held, *total),
                 _ => -1.0,
             };
+            let found = found
+                .iter()
+                .find(|(id, _, _)| id == model.id)
+                .map_or(-1.0, |(_, hashed, total)| fraction(*hashed, *total));
             json!({
                 "id": model.id,
                 "label": label(model.id),
@@ -323,6 +338,7 @@ fn rows(
                 "inUse": in_use == Some(store.path(model).as_path()),
                 "recommended": recommended == Some(model.id),
                 "progress": progress,
+                "found": found,
             })
         })
         .collect()
@@ -371,7 +387,7 @@ mod tests {
         let small = CATALOGUE.iter().find(|model| model.id == "small").unwrap();
         std::fs::File::create(store.path(small)).unwrap().set_len(small.bytes).unwrap();
         std::fs::write(dir.path().join("ggml-base.bin"), b"cut short").unwrap();
-        let rows = rows(&store, Some(&store.path(small)), Some("turbo"), None);
+        let rows = rows(&store, Some(&store.path(small)), Some("turbo"), None, &[]);
         assert_eq!(rows.as_array().unwrap().len(), CATALOGUE.len());
         assert_eq!(row(&rows, "small")["installed"], true);
         assert_eq!(row(&rows, "small")["inUse"], true);
@@ -384,10 +400,22 @@ mod tests {
     fn only_the_downloading_model_shows_progress() {
         let dir = tempfile::tempdir().unwrap();
         let store = ModelStore::at(dir.path().to_owned());
-        let rows = rows(&store, None, None, Some(&("medium".to_owned(), 25, 100)));
+        let rows = rows(&store, None, None, Some(&("medium".to_owned(), 25, 100)), &[]);
         assert_eq!(row(&rows, "medium")["progress"], 0.25);
         assert_eq!(row(&rows, "small")["progress"], -1.0);
         assert_eq!(row(&rows, "medium")["inUse"], false);
+    }
+
+    #[test]
+    fn a_model_being_checked_shows_how_far_the_check_got() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ModelStore::at(dir.path().to_owned());
+        let found = [("small".to_owned(), 50, 200), ("base".to_owned(), 0, 100)];
+        let rows = rows(&store, None, None, None, &found);
+        assert_eq!(row(&rows, "small")["found"], 0.25);
+        assert_eq!(row(&rows, "base")["found"], 0.0);
+        assert_eq!(row(&rows, "turbo")["found"], -1.0);
+        assert_eq!(row(&rows, "small")["progress"], -1.0);
     }
 
     #[test]

@@ -16,7 +16,8 @@ Section {
     visible: dictationSection.shows("dictation")
 
     readonly property var models: JSON.parse(dictationSection.dictation.models_json || "[]")
-    readonly property bool downloading: models.some((model) => model.progress >= 0)
+    readonly property bool downloading: models.some((model) => model.progress >= 0
+                                                             || model.found >= 0)
     readonly property var languages: ["es", "en", "auto"]
 
     ColumnLayout {
@@ -37,6 +38,7 @@ Section {
                 id: modelRow
                 required property var modelData
                 readonly property bool downloading: modelData.progress >= 0
+                readonly property bool found: modelData.found >= 0
 
                 Layout.fillWidth: true
                 spacing: dictationSection.theme.gapTight
@@ -80,10 +82,11 @@ Section {
                         theme: dictationSection.theme
                         compact: true
                         visible: !modelRow.modelData.installed
-                        active: modelRow.downloading
+                        active: modelRow.downloading || modelRow.found
                         enabled: modelRow.downloading || !dictationSection.downloading
                         text: modelRow.downloading
                               ? Math.floor(modelRow.modelData.progress * 100) + "%"
+                              : modelRow.found ? "Found on disk"
                               : "Download"
                         onClicked: if (!modelRow.downloading)
                                        dictationSection.dictation.download(modelRow.modelData.id)
@@ -120,13 +123,15 @@ Section {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    visible: modelRow.downloading
+                    visible: modelRow.downloading || modelRow.found
                     implicitHeight: dictationSection.theme.progressHeight
                     radius: dictationSection.theme.progressHeight / 2
                     color: dictationSection.theme.sunken
 
                     Rectangle {
-                        width: parent.width * Math.max(0, modelRow.modelData.progress)
+                        width: parent.width * Math.max(0, modelRow.found
+                                                          ? modelRow.modelData.found
+                                                          : modelRow.modelData.progress)
                         height: parent.height
                         radius: dictationSection.theme.progressHeight / 2
                         color: dictationSection.theme.accent

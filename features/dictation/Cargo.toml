@@ -12,6 +12,7 @@ hound.workspace = true
 https-download.workspace = true
 libspa.workspace = true
 pipewire.workspace = true
+reflink-copy.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

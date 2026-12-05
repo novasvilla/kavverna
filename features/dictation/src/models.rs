@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
 
@@ -73,6 +73,24 @@ pub const VAD: Model = Model {
     multilingual: true,
 };
 
+/// Where other Whisper applications keep the same published files, relative to the home folder.
+pub const ELSEWHERE: &[&str] = &[
+    ".local/share/whisper",
+    ".local/share/com.pais.handy/models",
+    ".cache/hyperframes/whisper/models",
+    ".cache/whisper",
+    ".local/share/pywhispercpp/models",
+];
+
+/// `ELSEWHERE` under the user's home folder.
+pub fn elsewhere() -> Vec<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| elsewhere_in(dirs.home_dir())).unwrap_or_default()
+}
+
+pub fn elsewhere_in(home: &Path) -> Vec<PathBuf> {
+    ELSEWHERE.iter().map(|folder| home.join(folder)).collect()
+}
+
 const RECOMMENDED_MEMORY: u64 = 4 << 30;
 
 /// The model to offer first: the large turbo model needs a discrete card with room for it.
@@ -122,6 +140,72 @@ impl ModelStore {
         CATALOGUE.iter().filter(|model| self.holds(model)).collect()
     }
 
+    /// Files in `roots` at the exact size of a model this store lacks, voice detection
+    /// included. Only the size is compared here; `adopt` checks the hash.
+    pub fn found_elsewhere(&self, roots: &[PathBuf]) -> Vec<(&'static Model, PathBuf)> {
+        let wanted: Vec<&'static Model> =
+            CATALOGUE.iter().chain([&VAD]).filter(|model| !self.holds(model)).collect();
+        let mut found = Vec::new();
+        for root in roots.iter().filter(|root| root.as_path() != self.0) {
+            let Ok(entries) = fs::read_dir(root) else {
+                continue;
+            };
+            let mut files: Vec<(PathBuf, u64)> = entries
+                .flatten()
+                .filter_map(|entry| {
+                    let path = entry.path();
+                    let meta = fs::metadata(&path).ok()?;
+                    meta.is_file().then_some((path, meta.len()))
+                })
+                .collect();
+            files.sort();
+            for (path, bytes) in files {
+                if let Some(model) = wanted.iter().find(|model| model.bytes == bytes) {
+                    found.push((*model, path));
+                }
+            }
+        }
+        found
+    }
+
+    /// Places a model found elsewhere in this store once its SHA-256 matches, by a clone that
+    /// shares the blocks, a hard link, or a copy, in that order. `from` is only ever read.
+    /// `progress` gets bytes hashed and bytes expected.
+    pub fn adopt(
+        &self,
+        model: &Model,
+        from: &Path,
+        mut progress: impl FnMut(u64, u64),
+        cancel: &AtomicBool,
+    ) -> Result<Placement, AdoptError> {
+        fs::create_dir_all(&self.0)?;
+        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700))?;
+        if fs::metadata(from)?.len() != model.bytes {
+            return Err(AdoptError::Checksum);
+        }
+        let part = self.part(model);
+        // A stale partial download would make the clone and the link fail on an existing name.
+        match fs::remove_file(&part) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        let placement = place(from, &part)?;
+        // What is hashed is what this store now holds, not what the source held a moment ago.
+        let verified = match digest(&part, |hashed| progress(hashed, model.bytes), cancel) {
+            Ok(Some(sha256)) if sha256 == model.sha256 => Ok(()),
+            Ok(Some(_)) => Err(AdoptError::Checksum),
+            Ok(None) => Err(AdoptError::Cancelled),
+            Err(err) => Err(err.into()),
+        };
+        if let Err(err) = verified {
+            fs::remove_file(&part)?;
+            return Err(err);
+        }
+        fs::rename(&part, self.path(model))?;
+        File::open(&self.0)?.sync_all()?;
+        Ok(placement)
+    }
+
     /// Removes the model and any unfinished download of it.
     pub fn delete(&self, model: &Model) -> io::Result<()> {
         for path in [self.path(model), self.part(model)] {
@@ -169,6 +253,41 @@ impl From<https_download::DownloadError> for DownloadError {
     }
 }
 
+/// How an adopted model reached the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Clone,
+    Link,
+    Copy,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AdoptError {
+    #[error("the file does not match its published checksum")]
+    Checksum,
+    #[error("the check was cancelled")]
+    Cancelled,
+    #[error("could not place the model: {0}")]
+    Disk(#[from] io::Error),
+}
+
+fn place(from: &Path, to: &Path) -> io::Result<Placement> {
+    if reflink_copy::reflink(from, to).is_ok() {
+        return Ok(Placement::Clone);
+    }
+    // Fails across filesystems, which is what leaves the copy.
+    if fs::hard_link(from, to).is_ok() {
+        return Ok(Placement::Link);
+    }
+    copy(from, to)
+}
+
+fn copy(from: &Path, to: &Path) -> io::Result<Placement> {
+    fs::copy(from, to)?;
+    File::open(to)?.sync_all()?;
+    Ok(Placement::Copy)
+}
+
 /// Fetches `base_url` + the model's file into the store, resuming an earlier `.part` and moving
 /// it into place only once its SHA-256 matches. `progress` gets bytes held and bytes expected.
 /// Only https is followed, redirects included.
@@ -197,7 +316,7 @@ pub fn download(
 /// Moves a complete `.part` to the model's name, or removes it when its hash is wrong.
 fn install(store: &ModelStore, model: &Model) -> Result<(), DownloadError> {
     let part = store.part(model);
-    if sha256_of(&part)? != model.sha256 {
+    if digest(&part, |_| {}, &AtomicBool::new(false))?.as_deref() != Some(model.sha256) {
         fs::remove_file(&part)?;
         return Err(DownloadError::Checksum);
     }
@@ -206,18 +325,29 @@ fn install(store: &ModelStore, model: &Model) -> Result<(), DownloadError> {
     Ok(())
 }
 
-fn sha256_of(path: &Path) -> io::Result<String> {
+/// `None` when cancelled. `progress` gets the bytes hashed so far.
+fn digest(
+    path: &Path,
+    mut progress: impl FnMut(u64),
+    cancel: &AtomicBool,
+) -> io::Result<Option<String>> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
+    let mut hashed = 0;
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         let read = file.read(&mut buffer)?;
         if read == 0 {
             break;
         }
         hasher.update(&buffer[..read]);
+        hashed += read as u64;
+        progress(hashed);
     }
-    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(Some(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()))
 }
 
 #[cfg(test)]
@@ -308,5 +438,137 @@ mod tests {
         assert_eq!(fs::read(store.path(model)).unwrap(), body);
         let mode = fs::metadata(store.root()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    fn catalogued(id: &str) -> &'static Model {
+        CATALOGUE.iter().find(|model| model.id == id).unwrap()
+    }
+
+    /// Sparse, so a gigabyte-sized model costs nothing on disk or in a tmpfs.
+    fn sized(path: &Path, bytes: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        File::create(path).unwrap().set_len(bytes).unwrap();
+    }
+
+    fn home_and_store() -> (tempfile::TempDir, ModelStore) {
+        let home = tempfile::tempdir().unwrap();
+        let store = ModelStore::at(home.path().join(".local/share/kavverna/models"));
+        (home, store)
+    }
+
+    #[test]
+    fn a_file_at_a_models_size_is_found_whatever_its_name() {
+        let (home, store) = home_and_store();
+        let (small, base) = (catalogued("small"), catalogued("base"));
+        let handy = home.path().join(".local/share/com.pais.handy/models/ggml-small.bin");
+        let renamed = home.path().join(".cache/whisper/base.bin");
+        sized(&handy, small.bytes);
+        sized(&renamed, base.bytes);
+
+        let found = store.found_elsewhere(&elsewhere_in(home.path()));
+
+        assert_eq!(found, [(small, handy), (base, renamed)]);
+    }
+
+    #[test]
+    fn a_file_of_the_wrong_size_is_ignored() {
+        let (home, store) = home_and_store();
+        let small = catalogued("small");
+        sized(&home.path().join(".local/share/whisper/ggml-small.bin"), small.bytes - 1);
+        sized(&home.path().join(".local/share/whisper/whisper-medium-q4_1.bin"), 491_852_915);
+
+        assert!(store.found_elsewhere(&elsewhere_in(home.path())).is_empty());
+    }
+
+    #[test]
+    fn a_model_already_installed_is_not_offered() {
+        let (home, store) = home_and_store();
+        let small = catalogued("small");
+        sized(&store.path(small), small.bytes);
+        sized(&home.path().join(".local/share/whisper/ggml-small.bin"), small.bytes);
+
+        assert!(store.found_elsewhere(&elsewhere_in(home.path())).is_empty());
+        assert!(store.found_elsewhere(&[store.root().to_owned()]).is_empty());
+    }
+
+    #[test]
+    fn voice_detection_is_found_too() {
+        let (home, store) = home_and_store();
+        let vad = home.path().join(".local/share/whisper").join(VAD.file);
+        sized(&vad, VAD.bytes);
+
+        assert_eq!(store.found_elsewhere(&elsewhere_in(home.path())), [(&VAD, vad)]);
+    }
+
+    fn source_holding(home: &Path, body: &[u8]) -> PathBuf {
+        let path = home.join(".local/share/whisper/ggml-fake.bin");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        path
+    }
+
+    #[test]
+    fn an_adopted_model_is_verified_and_its_source_left_as_it_was() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &body);
+        let mut hashed = 0;
+
+        store.adopt(model, &source, |held, _| hashed = held, &AtomicBool::new(false)).unwrap();
+
+        assert_eq!(fs::read(store.path(model)).unwrap(), body);
+        assert!(!store.part(model).exists());
+        assert_eq!(hashed, model.bytes);
+        assert_eq!(fs::read(&source).unwrap(), body);
+        let mode = fs::metadata(&source).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+    }
+
+    #[test]
+    fn a_file_that_fails_the_checksum_is_not_adopted_and_stays_put() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let mut other = body.clone();
+        other[1000] ^= 0xff;
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &other);
+
+        let result = store.adopt(model, &source, |_, _| {}, &AtomicBool::new(false));
+
+        assert!(matches!(result, Err(AdoptError::Checksum)), "{result:?}");
+        assert!(!store.path(model).exists());
+        assert!(!store.part(model).exists());
+        assert_eq!(fs::read(&source).unwrap(), other);
+    }
+
+    #[test]
+    fn a_cancelled_check_leaves_nothing_behind() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &body);
+
+        let result = store.adopt(model, &source, |_, _| {}, &AtomicBool::new(true));
+
+        assert!(matches!(result, Err(AdoptError::Cancelled)), "{result:?}");
+        assert!(!store.path(model).exists());
+        assert!(!store.part(model).exists());
+        assert_eq!(fs::read(&source).unwrap(), body);
+    }
+
+    /// The temporary folder shares one filesystem, so the clone or the link always succeeds there
+    /// and the copy is only reached directly.
+    #[test]
+    fn the_last_resort_copy_is_a_separate_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        fs::write(&from, b"model").unwrap();
+
+        assert_eq!(copy(&from, &to).unwrap(), Placement::Copy);
+        fs::write(&to, b"changed").unwrap();
+
+        assert_eq!(fs::read(&from).unwrap(), b"model");
     }
 }

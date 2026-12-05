@@ -1,13 +1,14 @@
 use crate::dictation_delivery::{Delivered, Delivery};
 use crate::settings;
 use dictation::{
-    CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
+    AdoptError, CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
     MODEL_SOURCE, Microphone, Model, ModelStore, Progress, Recognizer, VAD, VAD_SOURCE, Vocabulary,
     WhisperRecognizer,
 };
 use feature_catalog::Feature;
 use kde_bridge::windows::WindowRef;
 use preferences::Preferences;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -68,6 +69,9 @@ pub struct Snapshot {
     pub download: Option<(String, u64, u64)>,
     /// Why the last download stopped, empty when it finished or was cancelled.
     pub download_failed: String,
+    /// Catalogue id, bytes hashed and bytes expected of each model found in another
+    /// application's folder and being checked before it is adopted.
+    pub found: Vec<(String, u64, u64)>,
 }
 
 pub enum Command {
@@ -83,6 +87,8 @@ pub enum Command {
     Use(&'static str),
     /// Find the graphics cards, which wakes every driver, so only once settings ask for them.
     Survey,
+    /// Adopt the models other Whisper applications already downloaded.
+    LookElsewhere,
 }
 
 enum Event {
@@ -305,6 +311,15 @@ pub fn run(on_change: impl Fn()) {
             }
             Some(Event::Command(Command::Use(id), _)) => models.choose(id, &on_change),
             Some(Event::Command(Command::Survey, _)) => survey(&on_change),
+            Some(Event::Command(Command::LookElsewhere, _)) => models.look_elsewhere(&on_change),
+            Some(event @ Event::Command(Command::KeyPressed, _)) => {
+                if model().is_none() {
+                    models.look_elsewhere(&on_change);
+                }
+                if let Some(on) = on.as_mut() {
+                    on.handle(event, &events, &on_change);
+                }
+            }
             Some(event) => {
                 if let Some(on) = on.as_mut() {
                     on.handle(event, &events, &on_change);
@@ -341,12 +356,28 @@ struct Fetch {
     worker: JoinHandle<Result<Option<DownloadError>, DownloadError>>,
 }
 
-/// Downloads run on a thread of their own, so a key press is never kept waiting behind one;
-/// the loop only reads how far it got, once a tick.
+struct Adoption {
+    models: Vec<&'static Model>,
+    found: Arc<Mutex<Vec<(String, u64, u64)>>>,
+    /// Each file tried, with how it went.
+    worker: JoinHandle<Vec<Adopted>>,
+}
+
+type Adopted = (&'static Model, PathBuf, Result<dictation::Placement, AdoptError>);
+
+/// Downloads and adoptions run on a thread of their own, so a key press is never kept waiting
+/// behind one; the loop only reads how far it got, once a tick. Only one runs at a time, since
+/// both write the model's partial file.
 #[derive(Default)]
 struct Models {
     fetch: Option<Fetch>,
     shown: Option<(String, u64, u64)>,
+    adoption: Option<Adoption>,
+    shown_found: Vec<(String, u64, u64)>,
+    /// Files that failed their check, never offered again while Kavverna runs.
+    rejected: HashSet<PathBuf>,
+    /// Models deleted while Kavverna runs, which their copies elsewhere must not bring back.
+    deleted: HashSet<&'static str>,
 }
 
 impl Models {
@@ -354,7 +385,10 @@ impl Models {
         let (Some(model), Some(store)) = (catalogued(id), ModelStore::local()) else {
             return;
         };
-        if self.fetch.is_some() || (store.holds(model) && store.holds(&VAD)) {
+        if self.fetch.is_some()
+            || self.adoption.is_some()
+            || (store.holds(model) && store.holds(&VAD))
+        {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -381,6 +415,49 @@ impl Models {
         publish_download(self.shown.clone(), String::new(), on_change);
     }
 
+    fn look_elsewhere(&mut self, on_change: &dyn Fn()) {
+        if let Some(store) = ModelStore::local() {
+            self.look(store, &dictation::elsewhere(), on_change);
+        }
+    }
+
+    fn look(&mut self, store: ModelStore, roots: &[PathBuf], on_change: &dyn Fn()) {
+        if self.fetch.is_some() || self.adoption.is_some() {
+            return;
+        }
+        let candidates: Vec<(&'static Model, PathBuf)> = store
+            .found_elsewhere(roots)
+            .into_iter()
+            .filter(|(model, path)| {
+                !self.rejected.contains(path) && !self.deleted.contains(model.id)
+            })
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let mut models: Vec<&'static Model> = Vec::new();
+        for (model, _) in &candidates {
+            if !models.contains(model) {
+                models.push(model);
+            }
+        }
+        let found = Arc::new(Mutex::new(
+            models.iter().map(|model| (model.id.to_owned(), 0, model.bytes)).collect(),
+        ));
+        let worker = {
+            let found = found.clone();
+            std::thread::Builder::new()
+                .name("kavverna-models".to_owned())
+                .spawn(move || adopt_found(&store, candidates, &found))
+        };
+        let Ok(worker) = worker else {
+            return;
+        };
+        self.shown_found = lock_found(&found).clone();
+        self.adoption = Some(Adoption { models, found, worker });
+        publish_found(self.shown_found.clone(), on_change);
+    }
+
     fn cancel(&self) {
         if let Some(fetch) = &self.fetch {
             fetch.cancel.store(true, Ordering::Relaxed);
@@ -388,10 +465,12 @@ impl Models {
     }
 
     /// Returns the deleted file, so a recognizer loaded from it can be let go.
-    fn delete(&self, id: &str, on_change: &dyn Fn()) -> Option<PathBuf> {
+    fn delete(&mut self, id: &str, on_change: &dyn Fn()) -> Option<PathBuf> {
         let (model, store) = (catalogued(id)?, ModelStore::local()?);
-        // The download thread is still writing this model's partial file.
-        if self.fetch.as_ref().is_some_and(|fetch| fetch.model.id == model.id) {
+        // The download or adoption thread is still writing this model's partial file.
+        if self.fetch.as_ref().is_some_and(|fetch| fetch.model.id == model.id)
+            || self.adoption.as_ref().is_some_and(|adoption| adoption.models.contains(&model))
+        {
             return None;
         }
         let path = store.path(model);
@@ -403,6 +482,7 @@ impl Models {
         if in_use {
             settings::put_text(settings::DICTATION_MODEL, "");
         }
+        self.deleted.insert(model.id);
         tracing::info!(model = model.id, "deleted a speech model");
         on_change();
         Some(path)
@@ -419,6 +499,48 @@ impl Models {
     }
 
     fn tick(&mut self, on_change: &dyn Fn()) {
+        self.tick_adoption(on_change);
+        self.tick_fetch(on_change);
+    }
+
+    fn tick_adoption(&mut self, on_change: &dyn Fn()) {
+        let Some(adoption) = &self.adoption else {
+            return;
+        };
+        if !adoption.worker.is_finished() {
+            let now = lock_found(&adoption.found).clone();
+            if now != self.shown_found {
+                self.shown_found = now;
+                publish_found(self.shown_found.clone(), on_change);
+            }
+            return;
+        }
+        let adoption = self.adoption.take().expect("checked just above");
+        self.shown_found.clear();
+        let mut adopted = Vec::new();
+        for (model, path, result) in adoption.worker.join().unwrap_or_default() {
+            match result {
+                Ok(placement) => {
+                    tracing::info!(model = model.id, from = %path.display(), ?placement,
+                        "adopted a speech model found on disk");
+                    adopted.push(model);
+                }
+                Err(err) => {
+                    tracing::debug!(%err, model = model.id, from = %path.display(),
+                        "a model found on disk was not adopted");
+                    self.rejected.insert(path);
+                }
+            }
+        }
+        if model().is_none()
+            && let Some(first) = first_choice(&adopted, recommended())
+        {
+            settings::put_text(settings::DICTATION_MODEL, first.file);
+        }
+        publish_found(Vec::new(), on_change);
+    }
+
+    fn tick_fetch(&mut self, on_change: &dyn Fn()) {
         let Some(fetch) = &self.fetch else {
             return;
         };
@@ -462,6 +584,49 @@ impl Models {
     }
 }
 
+/// Each model is placed from the first of its files that passes the check; the others are
+/// left untried.
+fn adopt_found(
+    store: &ModelStore,
+    candidates: Vec<(&'static Model, PathBuf)>,
+    found: &Mutex<Vec<(String, u64, u64)>>,
+) -> Vec<Adopted> {
+    let never = AtomicBool::new(false);
+    let mut tried = Vec::new();
+    for (at, (model, path)) in candidates.iter().enumerate() {
+        if store.holds(model) {
+            continue;
+        }
+        let report = |hashed, total| {
+            if let Some(entry) = lock_found(found).iter_mut().find(|entry| entry.0 == model.id) {
+                *entry = (model.id.to_owned(), hashed, total);
+            }
+        };
+        let result = store.adopt(model, path, report, &never);
+        let another = candidates[at + 1..].iter().any(|(later, _)| later.id == model.id);
+        if result.is_ok() || !another {
+            lock_found(found).retain(|entry| entry.0 != model.id);
+        }
+        tried.push((*model, path.clone(), result));
+    }
+    tried
+}
+
+/// The recommended model when it was among those adopted, otherwise the first of them.
+fn first_choice(adopted: &[&'static Model], recommended: Option<&str>) -> Option<&'static Model> {
+    let speech: Vec<&'static Model> =
+        adopted.iter().copied().filter(|model| model.id != VAD.id).collect();
+    speech
+        .iter()
+        .copied()
+        .find(|model| Some(model.id) == recommended)
+        .or_else(|| speech.first().copied())
+}
+
+fn lock_found(found: &Mutex<Vec<(String, u64, u64)>>) -> MutexGuard<'_, Vec<(String, u64, u64)>> {
+    found.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn capitalised(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
@@ -475,6 +640,7 @@ fn publish(mut snapshot: Snapshot, on_change: &dyn Fn()) {
         if let Some(old) = held.take() {
             snapshot.download = old.download;
             snapshot.download_failed = old.download_failed;
+            snapshot.found = old.found;
         }
         *held = Some(snapshot);
     }
@@ -488,6 +654,18 @@ fn publish_download(download: Option<(String, u64, u64)>, failed: String, on_cha
         snapshot.download = download;
         snapshot.download_failed = failed;
     }
+    on_change();
+}
+
+fn recommended() -> Option<&'static str> {
+    let hardware = hardware()?;
+    let language =
+        settings::text_at(settings::DICTATION_LANGUAGE, settings::DICTATION_LANGUAGE_DEFAULT);
+    Some(dictation::recommend(hardware.main_memory, hardware.main_memory.is_some(), &language).id)
+}
+
+fn publish_found(found: Vec<(String, u64, u64)>, on_change: &dyn Fn()) {
+    lock().get_or_insert_with(Snapshot::default).found = found;
     on_change();
 }
 
@@ -978,11 +1156,63 @@ mod tests {
     }
 
     #[test]
-    fn a_dictation_snapshot_keeps_the_download_going_on() {
+    fn a_dictation_snapshot_keeps_the_download_and_the_check_going_on() {
         publish_download(Some(("small".to_owned(), 5, 10)), String::new(), &|| {});
+        publish_found(vec![("base".to_owned(), 3, 9)], &|| {});
         publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, &|| {});
         assert_eq!(get().phase, Phase::Idle);
         assert_eq!(get().download, Some(("small".to_owned(), 5, 10)));
+        assert_eq!(get().found, [("base".to_owned(), 3, 9)]);
+    }
+
+    fn model_of(body: &[u8]) -> &'static Model {
+        use sha2::Digest;
+        let sha256: String =
+            sha2::Sha256::digest(body).iter().map(|byte| format!("{byte:02x}")).collect();
+        Box::leak(Box::new(Model {
+            id: "fake",
+            file: "ggml-fake.bin",
+            bytes: body.len() as u64,
+            sha256: Box::leak(sha256.into_boxed_str()),
+            multilingual: true,
+        }))
+    }
+
+    #[test]
+    fn a_model_is_adopted_from_the_first_copy_that_passes_its_check() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let mut other = body.clone();
+        other[0] ^= 0xff;
+        let dir = tempfile::tempdir().unwrap();
+        let (bad, good, spare) =
+            (dir.path().join("a.bin"), dir.path().join("b.bin"), dir.path().join("c.bin"));
+        std::fs::write(&bad, &other).unwrap();
+        std::fs::write(&good, &body).unwrap();
+        std::fs::write(&spare, &body).unwrap();
+        let store = ModelStore::at(dir.path().join("models"));
+        let found = Mutex::new(vec![(model.id.to_owned(), 0, model.bytes)]);
+
+        let tried = adopt_found(
+            &store,
+            vec![(model, bad.clone()), (model, good.clone()), (model, spare)],
+            &found,
+        );
+
+        assert_eq!(tried.len(), 2);
+        assert!(matches!(tried[0], (_, ref path, Err(AdoptError::Checksum)) if *path == bad));
+        assert!(matches!(tried[1], (_, ref path, Ok(_)) if *path == good));
+        assert!(store.holds(model));
+        assert_eq!(std::fs::read(&bad).unwrap(), other);
+        assert!(lock_found(&found).is_empty());
+    }
+
+    #[test]
+    fn the_recommended_model_is_chosen_first_among_those_adopted() {
+        let (small, turbo) = (catalogued("small").unwrap(), catalogued("turbo").unwrap());
+        assert_eq!(first_choice(&[&VAD, small, turbo], Some("turbo")), Some(turbo));
+        assert_eq!(first_choice(&[&VAD, small, turbo], None), Some(small));
+        assert_eq!(first_choice(&[&VAD], Some("turbo")), None);
     }
 
     #[test]

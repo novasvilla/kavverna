@@ -21,6 +21,7 @@ Card {
     readonly property var models: JSON.parse(card.dictation.models_json || "[]")
     readonly property var installed: card.models.filter((model) => model.installed)
     readonly property var downloading: card.models.find((model) => model.progress >= 0)
+    readonly property var found: card.models.find((model) => model.found >= 0)
     readonly property var recommended: card.models.find((model) => model.recommended)
     readonly property bool hasModel: card.models.some((model) => model.inUse)
     readonly property var languages: ["es", "en", "auto"]
@@ -28,6 +29,7 @@ Card {
     readonly property string status: card.downloading
         ? "Downloading " + card.downloading.label + ", "
           + Math.floor(card.downloading.progress * 100) + "%"
+        : card.found ? "Found on disk"
         : card.dictation.phase === card.off ? "Off"
         : !card.hasModel ? "No model"
         : card.dictation.phase === card.listening ? "Listening"
@@ -143,7 +145,8 @@ Card {
         PillButton {
             theme: card.theme
             Layout.fillWidth: true
-            visible: card.downloading === undefined && card.recommended !== undefined
+            visible: card.downloading === undefined && card.found === undefined
+                     && card.recommended !== undefined
                      && !card.recommended.installed
             text: card.recommended ? "Download " + card.recommended.label + ", "
                                      + card.recommended.size : ""
