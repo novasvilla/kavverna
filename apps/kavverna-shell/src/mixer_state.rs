@@ -68,6 +68,24 @@ pub fn every_input_muted() -> bool {
     lock().as_ref().is_some_and(|snapshot| all_muted(snapshot.inputs.iter().map(|d| d.muted)))
 }
 
+/// Asked before dictation opens the microphone. With no mixer running nothing is known, and
+/// the dictation goes ahead as it would have.
+pub fn default_input_muted() -> bool {
+    lock().as_ref().is_some_and(|snapshot| {
+        default_muted(snapshot.inputs.iter().map(|device| (device.is_default, device.muted)))
+    })
+}
+
+/// Each input as (is default, muted). The microphone follows the default source; with none
+/// marked default it could be any of them, so only all of them muted counts.
+fn default_muted(inputs: impl IntoIterator<Item = (bool, bool)>) -> bool {
+    let inputs: Vec<(bool, bool)> = inputs.into_iter().collect();
+    match inputs.iter().find(|(is_default, _)| *is_default) {
+        Some(&(_, muted)) => muted,
+        None => all_muted(inputs.iter().map(|&(_, muted)| muted)),
+    }
+}
+
 /// True only when every input is muted, since a half muted set is not muted.
 fn all_muted(inputs: impl IntoIterator<Item = bool>) -> bool {
     let mut any = false;
@@ -229,6 +247,23 @@ mod tests {
     use super::*;
 
     const HEADSET: &str = "alsa_input.usb-headset";
+
+    #[test]
+    fn the_default_input_decides_whether_dictation_is_muted() {
+        assert!(default_muted([(false, false), (true, true)]));
+        assert!(!default_muted([(false, true), (true, false)]));
+    }
+
+    #[test]
+    fn with_no_default_input_only_every_input_muted_counts() {
+        assert!(default_muted([(false, true), (false, true)]));
+        assert!(!default_muted([(false, true), (false, false)]));
+    }
+
+    #[test]
+    fn no_inputs_known_never_stops_a_dictation() {
+        assert!(!default_muted([]));
+    }
 
     #[test]
     fn a_burst_reaches_the_interface_once_with_every_change_handled() {

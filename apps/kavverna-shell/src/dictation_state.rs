@@ -23,7 +23,8 @@ const TAP: Duration = Duration::from_millis(350);
 const NO_AUDIO: Duration = Duration::from_secs(2);
 /// A drain error ends the session's progress altogether.
 const NO_PROGRESS: Duration = Duration::from_secs(5);
-const SHOWN: Duration = Duration::from_millis(900);
+const SHOWN: Duration = Duration::from_millis(700);
+const SHOWN_MUTED: Duration = Duration::from_millis(1500);
 const SHOWN_LONGER: Duration = Duration::from_secs(3);
 const LIVE_EVERY: Duration = Duration::from_millis(500);
 const LIVE_WINDOW: Duration = Duration::from_secs(25);
@@ -46,6 +47,8 @@ pub enum Phase {
     Copied,
     NoModel,
     Failed,
+    /// The default microphone was muted, so nothing was recorded.
+    Muted,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -477,6 +480,13 @@ impl On {
                 };
                 taking.progressed = now;
                 taking.since_audio = progress.since_audio;
+                tracing::debug!(
+                    settled = progress.settled.chars().count(),
+                    tentative = progress.tentative.chars().count(),
+                    level = progress.level,
+                    silent = progress.silent,
+                    "dictation heard"
+                );
                 publish(
                     Snapshot {
                         phase: Phase::Listening,
@@ -544,6 +554,7 @@ impl On {
     /// while it loads and while KWin says which window to paste into.
     fn start(&mut self, on_change: &dyn Fn()) {
         self.shown_until = None;
+        tracing::info!("dictation started");
         let Some(choice) = self.choice() else {
             tracing::warn!("no speech model in {}", models_dir().display());
             self.trigger.done();
@@ -551,6 +562,15 @@ impl On {
             crate::dictation_view::want_model();
             return;
         };
+        // A muted source still delivers silence, which transcribes to nothing and says nothing.
+        if crate::mixer_state::default_input_muted() {
+            tracing::warn!("the default microphone is muted, dictation not started");
+            self.trigger.done();
+            let output = output_of(self.delivery.active_window().as_ref());
+            self.shown_until = Some(Instant::now() + SHOWN_MUTED);
+            publish(Snapshot { phase: Phase::Muted, output, ..Snapshot::default() }, on_change);
+            return;
+        }
         let microphone = match Microphone::open(None) {
             Ok(microphone) => microphone,
             Err(err) => return self.failed(&err, on_change),
@@ -589,14 +609,27 @@ impl On {
             self.trigger.done();
             return;
         };
+        let taking_seconds = taking.started.elapsed().as_secs_f32();
         publish(Snapshot { phase: Phase::Thinking, ..get() }, on_change);
         let (text, recognizer) = taking.dictation.finish();
         self.give_back(recognizer);
+        match &text {
+            Ok(text) => tracing::info!(
+                chars = text.chars().count(),
+                seconds = taking_seconds,
+                "dictation transcribed"
+            ),
+            Err(err) => tracing::warn!(%err, "dictation ended without text"),
+        }
         match text {
             Ok(text) if text.trim().is_empty() => {
                 publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change)
             }
-            Ok(text) => match self.delivery.deliver(&text, target.as_ref()) {
+            Ok(text) => match {
+                let delivered = self.delivery.deliver(&text, target.as_ref());
+                tracing::info!(?delivered, "dictation delivered");
+                delivered
+            } {
                 Delivered::Pasted => self.show(Phase::Pasted, SHOWN, on_change),
                 Delivered::Copied => self.show(Phase::Copied, SHOWN, on_change),
                 Delivered::Lost => self.show(Phase::Failed, SHOWN_LONGER, on_change),

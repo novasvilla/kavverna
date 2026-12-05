@@ -100,6 +100,7 @@ fn number(phase: Phase) -> i32 {
         Phase::Copied => 6,
         Phase::NoModel => 7,
         Phase::Failed => 8,
+        Phase::Muted => 9,
     }
 }
 
@@ -338,15 +339,22 @@ mod tests {
         assert!(words_from("").is_empty());
     }
 
+    /// The numbers DictationCapsule.qml names and DictationPill.qml shows.
+    const SHOWN_BY_THE_PILL: [i32; 6] = [2, 3, 4, 5, 6, 9];
+
     #[test]
-    fn every_shown_phase_sits_in_the_range_the_pill_shows() {
-        let shown =
-            [Phase::Loading, Phase::Listening, Phase::Thinking, Phase::Pasted, Phase::Copied];
-        for phase in shown {
-            assert!((2..=6).contains(&number(phase)), "{phase:?}");
-        }
+    fn the_pill_shows_exactly_the_phases_of_a_dictation_in_progress() {
+        let shown = [
+            Phase::Loading,
+            Phase::Listening,
+            Phase::Thinking,
+            Phase::Pasted,
+            Phase::Copied,
+            Phase::Muted,
+        ];
+        assert_eq!(shown.map(number), SHOWN_BY_THE_PILL);
         for phase in [Phase::Off, Phase::Idle, Phase::NoModel, Phase::Failed] {
-            assert!(!(2..=6).contains(&number(phase)), "{phase:?}");
+            assert!(!SHOWN_BY_THE_PILL.contains(&number(phase)), "{phase:?}");
         }
     }
 }

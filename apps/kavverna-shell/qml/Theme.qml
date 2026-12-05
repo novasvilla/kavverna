@@ -152,6 +152,13 @@ QtObject {
     /// The light the mark throws while dictation listens: a flame rather than a wash, so it
     /// is several times brighter than the glow.
     readonly property color torchlight: Qt.alpha(accent, dark ? 0.55 : 0.42)
+    /// The same flame's light where it falls across the dictation pill, faint enough that the
+    /// words over it keep their contrast.
+    readonly property color firelight: Qt.alpha(accent, dark ? 0.20 : 0.16)
+    /// The dictation pill floats over somebody else's window: the panel's own ground, a shade
+    /// deeper in the dark so it reads as a cave mouth against any window.
+    readonly property color pillGround: dark ? Qt.darker(surface, 1.3) : surface
+    readonly property color pillShadow: Qt.rgba(0, 0, 0, dark ? 0.55 : 0.22)
 
     readonly property color primaryText: shade.primaryText
     readonly property color secondaryText: shade.secondaryText
@@ -197,6 +204,13 @@ QtObject {
     /// The space above and below a badge's word.
     readonly property int badgeInset: 1
 
+    /// The dictation pill: a capsule of constant height that widens only as far as its words.
+    readonly property int pillHeight: 44
+    readonly property int pillRadius: pillHeight / 2
+    readonly property int pillMaxWidth: 560
+    /// Transparent room around the capsule inside its window, for the shadow and the rise in.
+    readonly property int pillRoom: 24
+
     readonly property int iconSmall: 12
     readonly property int iconMedium: 16
     readonly property int iconLarge: 18
@@ -215,6 +229,9 @@ QtObject {
     readonly property int motionQuick: Kirigami.Units.shortDuration
     /// A page or a group of settings arriving.
     readonly property int motionCalm: Kirigami.Units.longDuration
+    /// Something floating arriving, and leaving a little faster than it came.
+    readonly property int motionEnter: Math.round(motionCalm * 0.9)
+    readonly property int motionExit: Math.round(motionCalm * 0.7)
 
     readonly property int textFine: 9
     readonly property int textSmall: 10
