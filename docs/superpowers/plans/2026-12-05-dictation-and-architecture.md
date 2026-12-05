@@ -52,9 +52,10 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   dictation and a second tap ends it. KGlobalAccel reports press, repeat and release (seen
   live with busctl), so it is a normal KDE shortcut. Default `Ctrl+Alt+D`, checked against
   existing bindings first.
-- **C4. Paste where focus is at the end, in the first version.** Pasting once instead of typing
-  already fixes the complaint. Refocusing the window dictation started in is attempted in
-  P0.6; it ships only if KWin offers a clean route.
+- **C4. Paste where dictation started.** The window that had focus at the start is refocused
+  through a KWin script before the paste (proved in P0.6), so clicking elsewhere while speaking
+  does not misplace the text. If that window has closed, the text stays in the clipboard and the
+  overlay says so.
 - **C5. Paste through the clipboard, then restore it.** Set clipboard and primary with
   Kavverna's own data-control code, send one paste chord, then restore the previous content
   after a short delay. Whether a `send` event can time the restore is unproven, because
@@ -148,9 +149,12 @@ including load:
       (advertised at version 6), sent Ctrl+Alt+K with `keyboard_key`, and KGlobalAccel reported
       press and release. It worked even without the desktop file entry; Kavverna declares it
       anyway (P5.3) in case a later KWin enforces it.
-- [ ] P0.5 Which paste chord each target accepts (Ghostty, Konsole, Kate, Firefox, Edge,
-      VS Code): Shift+Insert with clipboard and primary both set, Ctrl+V, Ctrl+Shift+V.
-- [ ] P0.6 Refocusing a remembered window on KWin (scripting or window management protocol).
+- [x] P0.5 Shift+Insert, with clipboard and primary both set, pasted a Spanish test string
+      (ñ, accents, ¿?) exactly into Ghostty, Konsole and Kate, sent through fake input. One chord
+      for terminals and editors alike; no per-application shortcut table. Browsers and VS Code
+      are checked by hand in P4.5.
+- [x] P0.6 A KWin script setting `workspace.activeWindow` refocused a window by caption before
+      the paste in every P0.5 run. Refocusing the starting window is feasible.
 - [ ] P0.7 What reads a new clipboard offer (Kavverna's watcher, Klipper). The existing
       data-control code already offers both clipboard and primary (`selection.rs`).
 - [ ] P0.8 One take through the default microphone (the filter chain) instead of the raw device.
@@ -253,6 +257,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: P0.5 and P0.6 done. Shift+Insert works everywhere tested, and refocusing the
+  starting window works, so C4 now pastes where dictation started.
 - 2026-12-05: the author set three pieces of work (dictation, self-update, architecture).
   The model manager moved into dictation because users must not fetch models by hand. File
   transcription moved to ideas. Only the architecture slices dictation needs (P1) run before
