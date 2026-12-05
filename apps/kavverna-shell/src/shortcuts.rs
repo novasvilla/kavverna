@@ -1,6 +1,6 @@
 use crate::{awake_state, mixer_state, panel, settings};
 use feature_catalog::Feature;
-use kde_bridge::shortcuts::{ALT, CONTROL, Shortcut};
+use kde_bridge::shortcuts::{ALT, CONTROL, Shortcut, ShortcutEvent};
 
 const COMPONENT: &str = "kavverna";
 const FRIENDLY: &str = "Kavverna";
@@ -47,18 +47,21 @@ fn installed() -> Vec<Shortcut> {
 
 pub fn serve(runtime: tokio::runtime::Handle) {
     let shortcuts = installed();
-    let (presses, incoming) = std::sync::mpsc::channel();
+    let (events, incoming) = std::sync::mpsc::channel();
 
     runtime.spawn(async move {
         if let Err(err) =
-            kde_bridge::shortcuts::serve(COMPONENT, FRIENDLY, &shortcuts, presses).await
+            kde_bridge::shortcuts::serve(COMPONENT, FRIENDLY, &shortcuts, events).await
         {
             tracing::error!(%err, "no global shortcuts");
         }
     });
 
     std::thread::spawn(move || {
-        for action in incoming {
+        for event in incoming {
+            let ShortcutEvent::Pressed(action) = event else {
+                continue;
+            };
             tracing::info!(%action, "global shortcut");
             match action.as_str() {
                 SHOW_PANEL => panel::toggle(),

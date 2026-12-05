@@ -59,14 +59,29 @@ trait Component {
         action: String,
         timestamp: i64,
     ) -> zbus::Result<()>;
+
+    #[zbus(signal, name = "globalShortcutReleased")]
+    fn global_shortcut_released(
+        &self,
+        component: String,
+        action: String,
+        timestamp: i64,
+    ) -> zbus::Result<()>;
 }
 
-/// Registers every shortcut and then reports each press by action name until the bus goes away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutEvent {
+    Pressed(String),
+    Released(String),
+}
+
+/// Registers every shortcut and then reports each press and release by action name until the
+/// bus goes away or nobody is listening.
 pub async fn serve(
     component: &str,
     friendly: &str,
     shortcuts: &[Shortcut],
-    presses: Sender<String>,
+    events: Sender<ShortcutEvent>,
 ) -> Result<(), ShortcutError> {
     let connection = zbus::Connection::session().await?;
     let accel =
@@ -93,13 +108,21 @@ pub async fn serve(
 
     let path = accel.get_component(component).await?;
     let component = ComponentProxy::builder(&connection).path(path)?.build().await?;
-    let mut pressed = component.receive_global_shortcut_pressed().await?;
+    // Auto-repeat arrives as globalShortcutRepeated, which is left unsubscribed so a held key
+    // reports exactly one press and one release.
+    let pressed = component.receive_global_shortcut_pressed().await?.map(|signal| {
+        signal.args().ok().map(|args| ShortcutEvent::Pressed(args.action.to_string()))
+    });
+    let released = component.receive_global_shortcut_released().await?.map(|signal| {
+        signal.args().ok().map(|args| ShortcutEvent::Released(args.action.to_string()))
+    });
+    let mut signals = futures_util::stream::select(pressed, released);
 
-    while let Some(signal) = pressed.next().await {
-        let Ok(args) = signal.args() else {
+    while let Some(event) = signals.next().await {
+        let Some(event) = event else {
             continue;
         };
-        if presses.send(args.action.to_string()).is_err() {
+        if events.send(event).is_err() {
             return Ok(());
         }
     }
