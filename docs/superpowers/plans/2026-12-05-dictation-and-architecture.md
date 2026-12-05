@@ -172,7 +172,7 @@ including load:
 The smallest slice of the architecture work that dictation stands on. The rest waits for part 3.
 
 - [x] P1.1 Shortcuts carry press and release, not only a press (part of A2).
-- [ ] P1.2 A utility's thread starts and stops with its enable key, applied to dictation
+- [x] P1.2 A utility's thread starts and stops with its enable key, applied to dictation
       first (part of A3, and D9).
 - [x] P1.3 Synthetic input moves out of keep-awake into a `desktop/` crate backed by fake input
       (A4). Mouse jiggle uses it; ydotool leaves the selftest.
@@ -185,37 +185,37 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       against WAV fixtures; tests needing a model file carry `#[ignore]` and say so.
 - [x] P2.2 Engine adapter over `whisper-rs` (Vulkan + CPU): device choice (D7, C10), load on
       demand, unload after idle (C2).
-- [ ] P2.3 Paste path in the clipboard feature's Wayland code: clipboard and primary set, chord
+- [x] P2.3 Paste path in the clipboard feature's Wayland code: clipboard and primary set, chord
       sent through the P1.3 crate, clipboard restored (C5).
 
 ### P3. Model manager (needed before dictation can ship: D3, D4)
 
-- [ ] P3.1 Curated list (tiny, base, small, medium, large-v3-turbo, large-v3, quantised
+- [x] P3.1 Curated list (tiny, base, small, medium, large-v3-turbo, large-v3, quantised
       variants) with sizes and SHA-256; download with progress and resume, checksum verified,
       atomic rename; delete; switch. Pure Rust HTTP and TLS (no OpenSSL, no curl).
-- [ ] P3.2 Recommendation by card and language (D8), from the P0.2 table.
-- [ ] P3.3 README and PRIVACY wording (D5).
+- [x] P3.2 Recommendation by card and language (D8), from the P0.2 table.
+- [x] P3.3 README and PRIVACY wording (D5).
 
 ### P4. Dictation in the shell
 
-- [ ] P4.1 Shortcut with hold and tap (C3).
-- [ ] P4.2 Overlay as a layer surface that never takes keyboard focus (like the shelf's edge
+- [x] P4.1 Shortcut with hold and tap (C3).
+- [x] P4.2 Overlay as a layer surface that never takes keyboard focus (like the shelf's edge
       strip): live words, level meter (C8), states listening, thinking, pasted, copied,
       cancelled. Every colour and size from `Theme.qml`, no explanatory text. Placement and look
       per D11; the torch mark animates with the input level while listening and a light sweeps
       the text while thinking.
-- [ ] P4.3 Settings: language, model (with the P3 manager), vocabulary, card override.
-- [ ] P4.4 Catalogue entry, `--selftest` lines for the Vulkan device and the model.
+- [x] P4.3 Settings: language, model (with the P3 manager), vocabulary, card override.
+- [x] P4.4 Catalogue entry, `--selftest` lines for the Vulkan device and the model.
 - [ ] P4.5 By hand: dictating into Ghostty with a coding agent, Kate and a browser field;
       moving focus while speaking; a long hands-free dictation; switching the utility off frees
       the model.
 
 ### P5. Packaging
 
-- [ ] P5.1 CI: whisper.cpp with Vulkan builds (cmake, vulkan-headers, spirv-headers, shaderc);
+- [x] P5.1 CI: whisper.cpp with Vulkan builds (cmake, vulkan-headers, spirv-headers, shaderc);
       tests of the new crates run.
-- [ ] P5.2 PKGBUILD `makedepends` and `depends` (vulkan-icd-loader), `.SRCINFO`, checksum.
-- [ ] P5.3 Desktop file declares `X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`.
+- [x] P5.2 PKGBUILD `makedepends` and `depends` (vulkan-icd-loader), `.SRCINFO`, checksum.
+- [x] P5.3 Desktop file declares `X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`.
 
 ## 2. Self-update
 
@@ -282,6 +282,9 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
+  HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
+  for the author.
 - 2026-12-05: the author wants the finished work installed from a GitHub release so a friend can
   update too; added part 4, Release.
 - 2026-12-05: core API settled during review: the session hands the recognizer back
