@@ -10,6 +10,16 @@ use synthetic_input::{Key, SyntheticInput};
 const BEFORE_PASTE: Duration = Duration::from_millis(80);
 /// The window reads the selection after the chord arrives, so it must still be ours until then.
 const BEFORE_RESTORE: Duration = Duration::from_millis(500);
+/// A hold-to-talk can end with Meta still down, which would turn the paste into Meta+Shift+Insert.
+const HELD: [Key; 7] = [
+    Key::LeftMeta,
+    Key::RightMeta,
+    Key::LeftAlt,
+    Key::RightAlt,
+    Key::LeftCtrl,
+    Key::RightCtrl,
+    Key::RightShift,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Delivered {
@@ -67,7 +77,9 @@ impl Delivery {
         };
         std::thread::sleep(BEFORE_PASTE);
         // Shift+Insert pastes the clipboard in terminals as well, where Ctrl+V does not.
-        if let Err(err) = input.chord(&[Key::LeftShift, Key::Insert]) {
+        if let Err(err) =
+            input.release(&HELD).and_then(|()| input.chord(&[Key::LeftShift, Key::Insert]))
+        {
             tracing::warn!(%err, "the paste chord did not reach KWin");
             self.input = None;
             return Delivered::Copied;

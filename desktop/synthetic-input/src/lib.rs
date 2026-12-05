@@ -19,8 +19,13 @@ const DESTRUCTOR_SINCE: u32 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     LeftShift = 42,
+    RightShift = 54,
     LeftCtrl = 29,
+    RightCtrl = 97,
     LeftAlt = 56,
+    RightAlt = 100,
+    LeftMeta = 125,
+    RightMeta = 126,
     Insert = 110,
     V = 47,
     Up = 103,
@@ -66,6 +71,10 @@ pub fn chord_events(keys: &[Key]) -> Vec<(u32, KeyState)> {
     pressed.chain(released).collect()
 }
 
+pub fn release_events(keys: &[Key]) -> Vec<(u32, KeyState)> {
+    keys.iter().map(|&key| (key as u32, KeyState::Released)).collect()
+}
+
 pub struct SyntheticInput {
     connection: Connection,
     device: OrgKdeKwinFakeInput,
@@ -98,6 +107,11 @@ impl SyntheticInput {
 
     pub fn chord(&self, keys: &[Key]) -> Result<(), InputError> {
         self.send_keys(&chord_events(keys))
+    }
+
+    /// Lets go of keys the person may still be holding; KWin ignores a release for a key not down.
+    pub fn release(&self, keys: &[Key]) -> Result<(), InputError> {
+        self.send_keys(&release_events(keys))
     }
 
     /// Holds the keys down for `duration`, for a shortcut that reacts to release as well as press.
@@ -196,6 +210,25 @@ mod tests {
                 (110, KeyState::Pressed),
                 (110, KeyState::Released),
                 (42, KeyState::Released)
+            ]
+        );
+    }
+
+    #[test]
+    fn releasing_sends_only_key_ups_in_the_order_given() {
+        use Key::*;
+        assert_eq!(
+            release_events(&[
+                LeftMeta, RightMeta, LeftAlt, RightAlt, LeftCtrl, RightCtrl, RightShift
+            ]),
+            vec![
+                (125, KeyState::Released),
+                (126, KeyState::Released),
+                (56, KeyState::Released),
+                (100, KeyState::Released),
+                (29, KeyState::Released),
+                (97, KeyState::Released),
+                (54, KeyState::Released)
             ]
         );
     }
