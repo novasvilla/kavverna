@@ -48,6 +48,12 @@ Window {
     }
 
     onShownChanged: pill.follow()
+    // Back to rest once the fade is over, whichever phase ended the dictation.
+    onVisibleChanged: {
+        if (!pill.visible) {
+            pill.stage = 0
+        }
+    }
     Component.onCompleted: pill.follow()
 
     function clock(seconds) {
@@ -136,7 +142,7 @@ Window {
                 theme: pill.theme
                 level: pill.view.level
                 listening: pill.stage === pill.listening
-                thinking: pill.stage === pill.thinking
+                thinking: pill.present && pill.stage === pill.thinking
                 silent: pill.view.silent && pill.stage === pill.listening
             }
 
@@ -182,7 +188,8 @@ Window {
                     SequentialAnimation {
                         id: sweeping
 
-                        running: pill.stage === pill.thinking && pill.theme.motionCalm > 0
+                        running: pill.present && pill.stage === pill.thinking
+                                 && pill.theme.motionCalm > 0
                         loops: Animation.Infinite
 
                         NumberAnimation {
