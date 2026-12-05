@@ -3,28 +3,33 @@ struct Command {
     mark: &'static str,
     /// Matched even without punctuation around it. Only for phrases nobody says as prose.
     bare: bool,
+    ends_sentence: bool,
 }
 
-const fn command(phrase: &'static str, mark: &'static str) -> Command {
-    Command { phrase, mark, bare: false }
+const fn mark(phrase: &'static str, mark: &'static str) -> Command {
+    Command { phrase, mark, bare: false, ends_sentence: false }
+}
+
+const fn sentence_end(phrase: &'static str, mark: &'static str) -> Command {
+    Command { phrase, mark, bare: false, ends_sentence: true }
 }
 
 // Longest first, so "punto y aparte" is never read as "punto".
 const SPANISH: &[Command] = &[
-    command("punto y aparte", ".\n\n"),
-    command("punto y seguido", "."),
-    Command { phrase: "nueva línea", mark: "\n", bare: true },
-    command("dos puntos", ":"),
-    command("punto", "."),
-    command("coma", ","),
+    sentence_end("punto y aparte", ".\n\n"),
+    sentence_end("punto y seguido", "."),
+    Command { phrase: "nueva línea", mark: "\n", bare: true, ends_sentence: false },
+    mark("dos puntos", ":"),
+    sentence_end("punto", "."),
+    mark("coma", ","),
 ];
 
 const ENGLISH: &[Command] = &[
-    command("new paragraph", "\n\n"),
-    Command { phrase: "new line", mark: "\n", bare: true },
-    command("full stop", "."),
-    command("period", "."),
-    command("comma", ","),
+    sentence_end("new paragraph", "\n\n"),
+    Command { phrase: "new line", mark: "\n", bare: true, ends_sentence: false },
+    sentence_end("full stop", "."),
+    sentence_end("period", "."),
+    mark("comma", ","),
 ];
 
 const DELIMITERS: &[char] = &[',', '.', ';', ':'];
@@ -79,7 +84,7 @@ pub fn apply(text: &str, language: &str) -> String {
         if !at_end && !command.mark.ends_with('\n') {
             out.push(' ');
         }
-        capitalise_next = command.mark.ends_with("\n\n");
+        capitalise_next = command.ends_sentence;
         cursor = right;
         index += length;
     }
@@ -188,7 +193,7 @@ mod tests {
 
     #[test]
     fn punto_y_seguido_wins_over_punto() {
-        assert_eq!(apply("uno, punto y seguido, dos", "es"), "uno. dos");
+        assert_eq!(apply("uno, punto y seguido, dos", "es"), "uno. Dos");
     }
 
     #[test]
@@ -208,13 +213,24 @@ mod tests {
     }
 
     #[test]
+    fn a_full_stop_capitalises_what_follows() {
+        assert_eq!(apply("hola, punto, adiós", "es"), "hola. Adiós");
+        assert_eq!(apply("hello, full stop, goodbye", "en"), "hello. Goodbye");
+    }
+
+    #[test]
+    fn a_comma_does_not_capitalise() {
+        assert_eq!(apply("hola, coma, adiós", "es"), "hola, adiós");
+    }
+
+    #[test]
     fn english_comma() {
         assert_eq!(apply("first, comma, second", "en"), "first, second");
     }
 
     #[test]
     fn english_full_stop_and_period() {
-        assert_eq!(apply("one, full stop, two, period.", "en"), "one. two.");
+        assert_eq!(apply("one, full stop, two, period.", "en"), "one. Two.");
     }
 
     #[test]
