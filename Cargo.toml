@@ -15,6 +15,7 @@ members = [
     "features/shelf",
     "features/sound-mixer",
     "features/system-monitor",
+    "network/https-download",
 ]
 
 [workspace.package]
@@ -80,8 +81,8 @@ hound = "3.5.1"
 # Speech recognition
 whisper-rs = { version = "0.16", features = ["vulkan", "tracing_backend", "raw-api"] }
 
-# Model downloads, the only network code. rustls with bundled roots keeps OpenSSL out, and gzip
-# stays off because a ranged resume must count raw bytes.
+# The only network code, all in `network/https-download`. rustls with bundled roots keeps OpenSSL
+# out, and gzip stays off because a ranged resume must count raw bytes.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 sha2 = "0.11.3"
 
@@ -98,6 +99,7 @@ clipboard-history = { path = "features/clipboard-history" }
 dictation = { path = "features/dictation" }
 app-identity = { path = "desktop/app-identity" }
 feature-catalog = { path = "domain/feature-catalog" }
+https-download = { path = "network/https-download" }
 kde-bridge = { path = "desktop/kde-bridge" }
 link-cleaner = { path = "features/link-cleaner" }
 keep-awake = { path = "features/keep-awake" }

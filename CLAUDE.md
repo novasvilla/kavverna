@@ -24,14 +24,16 @@ desktop/app-identity      What the desktop calls a process: desktop entries by b
                           and announced identity, Steam's game id, Electron's arguments.
 desktop/kde-bridge        zbus proxies: KGlobalAccel, logind, ScreenSaver, KWin scripting.
 features/*                One crate per feature. No Qt, no display needed to test.
+network/https-download    The only network code: HTTPS-only resumable downloads, verified by
+                          the caller. Used by the dictation model store and updates.
 apps/kavverna-shell       The only crate that knows Qt. QObjects, QML, tray, D-Bus service.
 ```
 
 Two rules follow from this and must hold:
 
-1. **Only `apps/kavverna-shell` may depend on Qt.** Everything under `domain/`, `desktop/` and
-   `features/` must compile and test with no display. If a crate needs Qt, the boundary is in
-   the wrong place.
+1. **Only `apps/kavverna-shell` may depend on Qt.** Everything under `domain/`, `desktop/`,
+   `features/` and `network/` must compile and test with no display. If a crate needs Qt, the
+   boundary is in the wrong place.
 2. **`feature-catalog` may never depend on a feature crate.** That is what stops naming a
    feature from pulling its service into the binary.
 

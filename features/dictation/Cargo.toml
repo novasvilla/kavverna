@@ -9,12 +9,12 @@ repository.workspace = true
 [dependencies]
 directories.workspace = true
 hound.workspace = true
+https-download.workspace = true
 libspa.workspace = true
 pipewire.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-ureq.workspace = true
 whisper-rs.workspace = true
 
 [dev-dependencies]

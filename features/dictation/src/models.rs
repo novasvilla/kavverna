@@ -1,9 +1,8 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::AtomicBool;
 
 use sha2::{Digest, Sha256};
 
@@ -153,17 +152,19 @@ pub enum DownloadError {
     Disk(#[from] io::Error),
 }
 
-impl From<ureq::Error> for DownloadError {
-    fn from(error: ureq::Error) -> Self {
+impl From<https_download::DownloadError> for DownloadError {
+    fn from(error: https_download::DownloadError) -> Self {
+        use https_download::DownloadError as Transfer;
         match error {
-            ureq::Error::StatusCode(code) => Self::Status(code),
-            ureq::Error::RequireHttpsOnly(_) => Self::Insecure,
-            other => Self::Network(other.to_string()),
+            Transfer::Network(reason) => Self::Network(reason),
+            Transfer::Status(code) => Self::Status(code),
+            Transfer::Interrupted => Self::Interrupted,
+            Transfer::Insecure => Self::Insecure,
+            Transfer::Cancelled => Self::Cancelled,
+            Transfer::Disk(error) => Self::Disk(error),
         }
     }
 }
-
-const CHUNK: usize = 64 * 1024;
 
 /// Fetches `base_url` + the model's file into the store, resuming an earlier `.part` and moving
 /// it into place only once its SHA-256 matches. `progress` gets bytes held and bytes expected.
@@ -175,33 +176,16 @@ pub fn download(
     progress: impl FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
-    transfer(store, model, base_url, progress, cancel, true)
-}
-
-/// `https_only` is off only for the plain-HTTP server the tests run.
-fn transfer(
-    store: &ModelStore,
-    model: &Model,
-    base_url: &str,
-    mut progress: impl FnMut(u64, u64),
-    cancel: &AtomicBool,
-    https_only: bool,
-) -> Result<(), DownloadError> {
     fs::create_dir_all(&store.0)?;
     fs::set_permissions(&store.0, fs::Permissions::from_mode(0o700))?;
+    let url = format!("{base_url}{}", model.file);
+    https_download::download(&url, &store.part(model), Some(model.bytes), progress, cancel)?;
+    install(store, model)
+}
+
+/// Moves a complete `.part` to the model's name, or removes it when its hash is wrong.
+fn install(store: &ModelStore, model: &Model) -> Result<(), DownloadError> {
     let part = store.part(model);
-    let mut held = fs::metadata(&part).map_or(0, |meta| meta.len());
-    if held > model.bytes {
-        fs::remove_file(&part)?;
-        held = 0;
-    }
-    if held < model.bytes {
-        let url = format!("{base_url}{}", model.file);
-        held = fetch(model, &url, &part, held, &mut progress, cancel, https_only)?;
-    }
-    if held < model.bytes {
-        return Err(DownloadError::Interrupted);
-    }
     if sha256_of(&part)? != model.sha256 {
         fs::remove_file(&part)?;
         return Err(DownloadError::Checksum);
@@ -209,86 +193,6 @@ fn transfer(
     fs::rename(&part, store.path(model))?;
     File::open(&store.0)?.sync_all()?;
     Ok(())
-}
-
-fn fetch(
-    model: &Model,
-    url: &str,
-    part: &Path,
-    mut held: u64,
-    progress: &mut impl FnMut(u64, u64),
-    cancel: &AtomicBool,
-    https_only: bool,
-) -> Result<u64, DownloadError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(https_only)
-        .user_agent(format!("Kavverna/{}", env!("CARGO_PKG_VERSION")))
-        .timeout_resolve(Some(Duration::from_secs(15)))
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        // Only per-read: a total budget would cut off a multi-gigabyte download on a slow link.
-        .timeout_per_read(Some(Duration::from_secs(30)))
-        .build()
-        .into();
-    let mut request = agent.get(url);
-    if held > 0 {
-        request = request.header("Range", format!("bytes={held}-"));
-    }
-    let mut response = request.call()?;
-    let resumed = match response.status().as_u16() {
-        206 if held > 0 && resumes_at(&response, held) => true,
-        // Keeping the `.part` would meet the same mismatch on every retry.
-        206 if held > 0 => {
-            drop(response);
-            fs::remove_file(part)?;
-            return fetch(model, url, part, 0, progress, cancel, https_only);
-        }
-        200 => false,
-        code => return Err(DownloadError::Status(code)),
-    };
-    let mut file =
-        OpenOptions::new().create(true).write(true).truncate(!resumed).mode(0o600).open(part)?;
-    if resumed {
-        file.seek(SeekFrom::End(0))?;
-    } else {
-        held = 0;
-    }
-
-    let mut body = response.body_mut().as_reader();
-    let mut buffer = vec![0; CHUNK];
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            file.sync_all()?;
-            return Err(DownloadError::Cancelled);
-        }
-        let wanted = CHUNK.min((model.bytes - held) as usize);
-        if wanted == 0 {
-            break;
-        }
-        let read = match body.read(&mut buffer[..wanted]) {
-            Ok(0) => break,
-            Ok(read) => read,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                file.sync_all()?;
-                return Err(DownloadError::Network(e.to_string()));
-            }
-        };
-        file.write_all(&buffer[..read])?;
-        held += read as u64;
-        progress(held, model.bytes);
-    }
-    file.sync_all()?;
-    Ok(held)
-}
-
-/// A 206 whose range starts anywhere else would splice the wrong bytes onto the `.part`.
-fn resumes_at(response: &ureq::http::Response<ureq::Body>, held: u64) -> bool {
-    response
-        .headers()
-        .get("content-range")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|range| range.starts_with(&format!("bytes {held}-")))
 }
 
 fn sha256_of(path: &Path) -> io::Result<String> {
@@ -304,9 +208,6 @@ fn sha256_of(path: &Path) -> io::Result<String> {
     }
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
-
-#[cfg(test)]
-mod served;
 
 #[cfg(test)]
 mod tests {
@@ -333,5 +234,68 @@ mod tests {
     #[test]
     fn every_model_speaks_every_language() {
         assert!(CATALOGUE.iter().all(|model| model.multilingual));
+    }
+
+    fn model_of(bytes: &[u8]) -> &'static Model {
+        let sha256: String =
+            Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        Box::leak(Box::new(Model {
+            id: "fake",
+            file: "ggml-fake.bin",
+            bytes: bytes.len() as u64,
+            sha256: Box::leak(sha256.into_boxed_str()),
+            multilingual: true,
+        }))
+    }
+
+    fn store_holding(part: &[u8]) -> (tempfile::TempDir, ModelStore) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("ggml-fake.bin.part"), part).unwrap();
+        let store = ModelStore::at(dir.path().to_path_buf());
+        (dir, store)
+    }
+
+    #[test]
+    fn a_verified_part_is_moved_into_place() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (_dir, store) = store_holding(&body);
+
+        install(&store, model).unwrap();
+
+        assert_eq!(fs::read(store.path(model)).unwrap(), body);
+        assert!(!store.part(model).exists());
+    }
+
+    #[test]
+    fn wrong_bytes_fail_the_checksum_and_leave_nothing() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let mut wrong = body.clone();
+        wrong[1000] ^= 0xff;
+        let (_dir, store) = store_holding(&wrong);
+
+        let result = install(&store, model);
+
+        assert!(matches!(result, Err(DownloadError::Checksum)), "{result:?}");
+        assert!(!store.path(model).exists());
+        assert!(!store.part(model).exists());
+    }
+
+    #[test]
+    fn a_complete_part_installs_without_reaching_the_network() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let store = ModelStore::at(dir.path().join("models"));
+        fs::create_dir(store.root()).unwrap();
+        fs::write(store.part(model), &body).unwrap();
+
+        download(&store, model, "https://127.0.0.1:9/", |_, _| {}, &AtomicBool::new(false))
+            .unwrap();
+
+        assert_eq!(fs::read(store.path(model)).unwrap(), body);
+        let mode = fs::metadata(store.root()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 }
