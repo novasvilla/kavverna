@@ -39,10 +39,25 @@ Two rules follow from this and must hold:
 
 ### How a feature runs
 
-Each one is a thread started from `main`, owning its work and publishing snapshots the shell
-pushes into QML. `clipboard_state.rs` is the shape to aim for: it starts and stops with its
-setting, so switching a feature off really does close what it had open. The mixer and the
-sampler do not yet, and that is a gap rather than a choice.
+Each utility runs on a named thread of its own, owns its work and publishes snapshots the shell
+pushes into QML. Switching one off really does close what it had open: its thread ends, and its
+connections, handles and readings go with it.
+
+`utilities.rs` is the one place that says which utility runs on which switch. It reads every
+switch under one settings lock into `Wants`, and the `kavverna-switch` thread follows each change
+as soon as a write lands, so a switch takes effect at once with no restart. A utility that takes
+a while to stop holds up only that thread.
+
+`switch.rs` carries the shape every utility follows. Its `start` returns a `Running`, and
+dropping that calls the utility's `stop`, joins the thread and calls `stop` again, since a loop
+caught mid reading can publish after the first call. Every `stop` therefore has to be safe to
+run twice: it unblocks the loop, forgets what it last read and publishes empty. A `Switch`
+starts its utility when wanted, stops it on `None`, and restarts it when what it was started
+with changes, which is how the sampler follows the system and network pair.
+
+The clipboard, dictation and the shelf still start from `main` when installed and follow their
+own settings inside their loops; the clipboard's `wanted_in` decides when it holds the Wayland
+connection.
 
 **Availability sits above the enable keys.** `settings::is_installed` decides whether a feature
 exists at all, and `main` never spawns a thread for one that is off. Removing a feature never
@@ -51,7 +66,11 @@ whose `Readiness` is `Planned` has no code behind it, can never be installed, an
 so the catalogue stays honest about where the app is going.
 
 A feature's enable key is named once, in the catalogue, and `settings.rs` reads it from there.
-Writing it out a second time is how the switch and the thing it switches drift apart.
+Writing it out a second time is how the switch and the thing it switches drift apart. Its
+default lives there too, as `switched_on_by_default`, pinned by a test so a release never
+switches off what somebody had running. `settings::switched_on` is installed and switched on
+together. Settings shows one switch per utility in its own section; on the panel, a switched-off
+utility hides the way a removed one does.
 
 There was a `feature-runtime` crate with a reconciling registry, taken from the reference
 application. Nothing ever used it, so it is gone; the two-layer model it carried now lives in

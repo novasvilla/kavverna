@@ -68,10 +68,11 @@ Interfaces:
 - [x] A3.5 Awake loop (`kavverna-awake`): channel per start, `KeepAwake` as `Option`, tray resets
       on stop.
 - [x] A3.6 Auto-clear session watch (abort in `stop`) and transform joining `wanted_in`.
-- [ ] A3.7 Switches in the interface: `features_view` gains `switched_on` and
+- [x] A3.7 Switches in the interface: `features_view` gains `switched_on` and
       `choose_switched_on(id, on)`; a Toggle row per new key in its Settings section; panel pages
-      show "switched off" with the toggle, as the clipboard page does; Transform buttons hide.
-- [ ] A3.8 Rewrite "How a feature runs" in CLAUDE.md; tick A3 in the master plan.
+      hide a switched-off utility the way they hide a removed one (author, 2026-12-05);
+      Transform buttons hide.
+- [x] A3.8 Rewrite "How a feature runs" in CLAUDE.md; tick A3 in the master plan.
 
 Tests (shell): `every_bool_enable_key_switches_its_utility_off`,
 `an_absent_key_reads_as_its_default`, `a_removed_utility_is_off_whatever_its_switch_says`,

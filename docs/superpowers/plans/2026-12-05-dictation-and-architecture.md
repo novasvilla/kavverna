@@ -15,11 +15,11 @@ match. Nothing here is silently overwritten.
 |---|---|---|
 | 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | P4b.4: the pill's flame becomes the logo's campfire in the theme's colours. By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
 | 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. | Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update", root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). Waits for A1. Task 5: by hand with two real releases (R4, R5). |
-| 3. Architecture | A3 steps 1-4 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`, agent usage, vitals, process folds and the mixer start and stop with their switches). A4 (synthetic input out of keep-awake). | A3.5-6 (awake loop, auto-clear session watch, clipboard transform, agent usage's stop never stalling; code written, being committed), A3.7-8 (switches in the interface, CLAUDE.md), A1 (pages and wiring in one place, Settings split per section), A2 (one action table, D-Bus answers unchanged per D16), A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
+| 3. Architecture | A3 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`; agent usage, vitals, process folds, the mixer, the awake loop, the auto-clear session watch and clipboard transform start and stop with their switches; one switch per utility in Settings). A4 (synthetic input out of keep-awake). | A1 (pages and wiring in one place, Settings split per section), A2 (one action table, D-Bus answers unchanged per D16), A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
 | 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
 | 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
 
-Order from here (D19): A3.6-8, A1, A2, self-update Task 4, campfire (P4b.4), quick toggles (T1),
+Order from here (D19): A1, A2, self-update Task 4, campfire (P4b.4), quick toggles (T1),
 `Meta+K` guide (T3), by-hand checks, release `v0.7.0`; then file transcription (T2) and `v0.7.1`
 through self-update. The handoff for a
 fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
@@ -306,7 +306,7 @@ locality). P1 already takes the parts dictation needs.
       coming back.
 - [ ] A2. One action table for shortcut, tray and D-Bus, with one rule for "installed"
       (candidate 2, finishing P1.1).
-- [ ] A3. Every utility starts and stops with its enable key (candidate 3, finishing P1.2).
+- [x] A3. Every utility starts and stops with its enable key (candidate 3, finishing P1.2).
 - [x] A4. Done in P1.3 (candidate 7).
 - [ ] A5. Screen geometry and drag shared by panel, shelf and overlay (candidate 4), if the
       overlay needs it.
