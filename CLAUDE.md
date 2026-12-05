@@ -22,7 +22,7 @@ domain/feature-catalog    Feature enum and descriptors: title, summary, group, i
 domain/preferences        Settings store: JSON, atomic writes, 0700 dirs and 0600 files.
 desktop/app-identity      What the desktop calls a process: desktop entries by binary, icon
                           and announced identity, Steam's game id, Electron's arguments.
-desktop/kde-bridge        zbus proxies: KGlobalAccel, logind, ScreenSaver.
+desktop/kde-bridge        zbus proxies: KGlobalAccel, logind, ScreenSaver, KWin scripting.
 features/*                One crate per feature. No Qt, no display needed to test.
 apps/kavverna-shell       The only crate that knows Qt. QObjects, QML, tray, D-Bus service.
 ```

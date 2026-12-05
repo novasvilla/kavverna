@@ -3,6 +3,8 @@
 
 pub mod session;
 pub mod shortcuts;
+pub mod windows;
 
 pub use session::{SessionError, SessionEvent};
 pub use shortcuts::{ALT, CONTROL, META, SHIFT, Shortcut, ShortcutError};
+pub use windows::{WindowError, WindowRef};
