@@ -237,6 +237,15 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 - [x] P3.2 Recommendation by card and language (D8), from the P0.2 table.
 - [x] P3.3 README and PRIVACY wording (D5).
 
+- [ ] P3.4 Models already on disk are found, never downloaded again (asked by the author for
+      `v0.7.0`). Besides Kavverna's own folder, the store looks in the folders other Whisper apps
+      use (`~/.local/share/whisper`, and the model folders of Handy and similar apps once
+      checked on disk); a file whose size matches a catalogue entry is checked against its
+      SHA-256 once, then adopted into Kavverna's folder by a reflink clone (btrfs, XFS), a hard
+      link on the same filesystem, or a copy as the last resort, and shown as downloaded. Never
+      moves or deletes the other app's file. Runs off the Qt thread with progress for the
+      checksum; a mismatch is ignored silently.
+
 ### P4. Dictation in the shell
 
 - [x] P4.1 Shortcut with hold and tap (C3).
@@ -396,6 +405,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: P3.4, models already on disk in other apps' folders are adopted, not
+  downloaded; goes in `v0.7.0`.
 - 2026-12-05 evening: D19, file transcription moves to `v0.7.1`, which proves self-update.
 - 2026-12-05 evening: D17 (dark mode through Plasma's own tool) and D18 (night light
   really on); plan `2026-12-05-tools-and-campfire.md` for P4b.4 and T1-T3.
