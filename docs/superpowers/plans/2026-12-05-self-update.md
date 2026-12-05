@@ -137,8 +137,8 @@ D14, C12; tasks U1-U5).
   to `BadVersions`, exec `/usr/bin/kavverna-shell`.
 - Settings section "Updates": switch, current version, "Check now", the last result.
 
-- [ ] **Step 1:** Implement; shell builds; tests for the pure decisions.
-- [ ] **Step 2:** Commit: "Offer, apply and roll back updates through pacman".
+- [x] **Step 1:** Implement; shell builds; tests for the pure decisions.
+- [x] **Step 2:** Commit: "Offer, apply and roll back updates through pacman".
 
 ### Task 5: By hand (U5)
 

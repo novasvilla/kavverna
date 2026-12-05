@@ -1,8 +1,22 @@
 # Privacy
 
-Kavverna connects to the network only when you press Download for a speech model. The file
-comes from Hugging Face (huggingface.co, which hands it over from its own download servers), over
-HTTPS only, and is verified by checksum. There is no telemetry, no account and no update check.
+Kavverna connects to the network only when you press Download for a speech model, or when you
+switch updates on. The model comes from Hugging Face (huggingface.co, which hands it over from its
+own download servers), over HTTPS only, and is verified by checksum. There is no telemetry and no
+account.
+
+## Updates
+
+Updates are off by default, and while they are off Kavverna sends no request at all, not even at
+start-up. They are offered only to a pacman install of the package. Switched on, Kavverna asks
+`github.com/novasvilla/kavverna/releases/latest` once a day, and when you press Check now, which
+release is the newest, following the redirect rather than calling the GitHub API, with no account
+and a plain User-Agent. A newer release is downloaded over HTTPS together with the package of the version
+running now, and both are kept under `$XDG_CACHE_HOME/kavverna/updates/` only if their signatures
+match the key built into Kavverna. Nothing is installed until you press Restart to update and give
+the administrator password; the install verifies the package again as root before pacman runs.
+The versions that failed to start and the time of the last check are kept in
+`$XDG_STATE_HOME/kavverna/updates.json`.
 
 ## Speech models
 

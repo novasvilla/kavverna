@@ -314,9 +314,13 @@ matter of adding backends rather than rewriting.
 
 ## Private by default
 
-Kavverna connects to the network only when you press Download for a speech model. The file
-comes from Hugging Face (huggingface.co, which hands it over from its own download servers), over
-HTTPS only, and is verified by checksum. There is no account, no telemetry and no update check.
+Kavverna connects to the network only when you press Download for a speech model, or when you
+switch updates on. The model comes from Hugging Face (huggingface.co, which hands it over from its
+own download servers), over HTTPS only, and is verified by checksum. Updates are off by default;
+switched on, in a pacman install, Kavverna asks GitHub once a day (or on Check now) which release
+is the latest and downloads a newer one, verified against the signing key built into the app
+before pacman sees it.
+There is no account and no telemetry.
 The AI agents utility can ask your installed Claude Code for its usage, and Claude Code contacts
 Anthropic with its own sign-in to answer, the same as when you type `/usage`. Kavverna makes no
 network request and reads no credential for it. What you copy is stored under `$XDG_DATA_HOME/kavverna` in a database only

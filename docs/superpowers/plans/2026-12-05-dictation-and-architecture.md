@@ -14,7 +14,7 @@ match. Nothing here is silently overwritten.
 | Objective | Done | Missing |
 |---|---|---|
 | 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, models already in other apps' folders adopted by reflink after their checksum (P3.4), Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | P4b.4: the pill's flame becomes the logo's campfire in the theme's colours. By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
-| 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. | Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update", root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). Waits for A1. Task 5: by hand with two real releases (R4, R5). |
+| 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update" in Settings, the tray and one notification, root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). | Task 5: by hand with two real releases (R4, R5). |
 | 3. Architecture | A3 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`; agent usage, vitals, process folds, the mixer, the awake loop, the auto-clear session watch and clipboard transform start and stop with their switches; one switch per utility in Settings). A4 (synthetic input out of keep-awake). A1 (pages and wiring in one place, Settings split per section). A2 (one action table for shortcuts and tray, D-Bus answers unchanged per D16). | A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
 | 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
 | 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
@@ -303,11 +303,11 @@ Decided: D6, D10, D13, D14; how it works: C12. Its own implementation plan, then
 - [x] U1. Signing: an ed25519 key made by the author's tooling, the private half as a GitHub
       Actions secret and in the vault (with a printed recovery copy), the public half in the app.
       The release job signs the package and publishes the signature beside it.
-- [ ] U2. Update check: at most once a day while switched on (off by default, D10), by following
+- [x] U2. Update check: at most once a day while switched on (off by default, D10), by following
       the `/releases/latest` redirect to learn the newest tag; no GitHub API, no account.
-- [ ] U3. Staging: download the new package and the currently installed version's package,
+- [x] U3. Staging: download the new package and the currently installed version's package,
       verify both signatures, keep them under `$XDG_CACHE_HOME/kavverna/updates/`.
-- [ ] U4. Apply and watch: "Restart to update" in the panel and tray; the old process applies
+- [x] U4. Apply and watch: "Restart to update" in the panel and tray; the old process applies
       with pkexec pacman, supervises the new one, rolls back on failure and remembers bad
       versions.
 - [ ] U5. Verified by hand on a pacman install: an update applies; a deliberately broken release
@@ -384,10 +384,16 @@ Taken from a look at Handy, another open-source dictation app, and redone Kavver
 (KDE-native, live words in the pill, paste where dictation started, the clipboard history and
 the mixer already in the same app). Not committed; each item gets its own decision first.
 
-- **Dictation history**: each dictation with its date, copy, favourite, delete, and
-  re-transcribe with another model; optional audio kept for playback, off by default, with a
-  limit and automatic deletion. Kavverna's way: a Dictations view of the clipboard history, so
-  favourites are pins.
+- **Dictation history** (the author's first pick for a later version, from Handy's screens):
+  - The last dictations and file transcriptions, newest first, each with date and time, the text
+    (long ones folded with "Show more"), and actions: copy, favourite, re-transcribe (same or
+    another model), delete.
+  - The recording kept beside it with a small player (play, position, length); off by default.
+  - Settings: "History limit" (entries, default 5, a number field) and "Delete recordings
+    automatically" (keep the last N, keep favourites, or never). Favourites never expire.
+  - Buttons at the top: "Transcribe a file" (the T2 flow) and "Open recordings folder".
+  - Kavverna's way: a Dictations view next to the clipboard history, favourites behave like pins,
+    stored in Kavverna's own data dir with the same 0600/0700 rules as the clipboard.
 - **Model catalogue, second version**: search; per-language accuracy and speed measured on
   Kavverna's own benchmark (as in P0.2), not taken from model cards; a "for your languages"
   group; badges for live-capable and translation. More engines than Whisper: NVIDIA Parakeet TDT
@@ -419,7 +425,13 @@ the mixer already in the same app). Not committed; each item gets its own decisi
 - **Start and stop sounds**, optional.
 - **Auto-send**: press Enter after the paste, off by default, possibly per application (chat
   boxes, coding agents in a terminal).
-- **Text clean-up**: remove filler words ("eh", "este", "o sea", "um"), optional trailing space.
+- **Post-processing, one TRANSCRIPTION group in Settings** (from Handy's screen), each a switch
+  with a tooltip, nothing written under it:
+  - Voice activity detection (on; today always on, becomes a switch).
+  - Split long audio (on; today the live window's force-settle, becomes visible).
+  - Remove filler words ("eh", "este", "o sea", "um", "uh"), per language.
+  - Custom words: an inline field and Add button feeding the vocabulary that exists today.
+  - Add a trailing space after the pasted text (off).
 - **Paste method**: paste (today) or type, for applications that block paste; an option to leave
   the clipboard untouched instead of restoring it.
 - **Shortcut behaviour** setting (hold, toggle or both, today both) and a button that opens the
@@ -441,6 +453,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: Next version gains the author's detail for dictation history and a
+  post-processing group, from Handy's screens.
 - 2026-12-05 evening: R6, documentation, website and a LinkedIn post folder after `v0.7.1`.
 - 2026-12-05 evening: the author is happy with turbo; engines beyond Whisper wait for a later
   version. A6 joins `v0.7.0` after the tools.
