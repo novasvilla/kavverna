@@ -13,7 +13,7 @@ match. Nothing here is silently overwritten.
 
 | Objective | Done | Missing |
 |---|---|---|
-| 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
+| 1. Dictation | Core (8 tasks, reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, model loaded on demand and unloaded after idle, spoken punctuation, vocabulary. In the app: `Meta+H` hold or tap, paste where dictation started (Shift+Insert through KWin fake input, clipboard restored), model downloads over HTTPS only with checksum, Settings section, redesigned pill (compact capsule, flame, check and cancel buttons), Tools card, stop after silence, muted-microphone notice. Installed on the author's machine at `86622f0`. | P4b.4: the pill's flame becomes the logo's campfire in the theme's colours. By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, long hands-free dictation ending on silence with the author's microphone, the pill's buttons taking clicks, `nvidia-smi` after switching dictation off, one real Download from the UI. P0.7 and P0.8 (small). Deferred minors in `.superpowers/sdd/*/progress.md`. |
 | 2. Self-update (D6, D10, D13, D14) | Plan `2026-12-05-self-update.md` tasks 1-3: all network code in `network/https-download` (HTTPS only, size caps, deadlines); `features/updates` (release discovery by redirect, staging of the new and current packages, minisign verification bound to the exact version, bad-version record, supervision logic); release job signs packages; key in the vault, in the repository's Actions secrets and printed. | Task 4: wiring in the shell (Updates section off by default, daily check, "Restart to update", root apply path `kavverna-shell --apply-update` that re-verifies on a root-owned copy, supervision and rollback). Waits for A1. Task 5: by hand with two real releases (R4, R5). |
 | 3. Architecture | A3 steps 1-4 (switch defaults pinned in the catalogue, `switch.rs` and `utilities.rs`, agent usage, vitals, process folds and the mixer start and stop with their switches). A4 (synthetic input out of keep-awake). | A3.5-6 (awake loop, auto-clear session watch, clipboard transform, agent usage's stop never stalling; code written, being committed), A3.7-8 (switches in the interface, CLAUDE.md), A1 (pages and wiring in one place, Settings split per section), A2 (one action table, D-Bus answers unchanged per D16), A5 and A6 later. Plan: `2026-12-05-architecture.md`. |
 | 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
@@ -252,6 +252,12 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       level above a floor or new words from the live pass, since a gated microphone gives exact
       zeros and an ungated one a noise floor.
 
+- [ ] P4b.4 The pill's flame becomes Kavverna's own campfire: the logo's fire
+      (`docs/assets/logo.svg`, the mark drawn in `main.qml`'s header) animated with the same kind
+      of flicker as today's flame, coloured from the theme in use at that moment (Torch, Tide or
+      Ember, light or dark) rather than fixed fire colours. Asked by the author after trying the
+      redesign: "it is fine, but it is not Kavverna's campfire".
+
 ### P5. Packaging
 
 - [x] P5.1 CI: whisper.cpp with Vulkan builds (cmake, vulkan-headers, spirv-headers, shaderc);
@@ -376,6 +382,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: the author wants the pill's flame to be the logo's campfire in the current
+  theme's colours (P4b.4).
 - 2026-12-05 evening: status table added at the top; Next version section from a look at Handy.
 - 2026-12-05: the author chose more tools for the Tools page (D15: quick toggles, file
   transcription, a Meta+K shortcut guide in Omarchy's style) and unchanged D-Bus answers (D16);
