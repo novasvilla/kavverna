@@ -54,7 +54,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: section.hub.jiggle_available
                           ? section.hub.jiggle_status
-                          : "Needs ydotool and a running ydotoold"
+                          : "Needs KWin fake input"
                     font.pixelSize: section.theme.textBody
                     color: section.hub.mouse_jiggle ? section.theme.accent
                                                     : section.theme.secondaryText

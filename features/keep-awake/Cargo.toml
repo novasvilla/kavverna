@@ -10,6 +10,7 @@ repository.workspace = true
 fastrand.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+synthetic-input.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]

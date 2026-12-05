@@ -1,11 +1,8 @@
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use synthetic_input::{InputError, Key, SyntheticInput};
 
 /// Moves the pointer somewhere else on an unpredictable schedule, which keeps applications
 /// that watch for input rather than power inhibitions from deciding the user has gone away.
-///
-/// Uses `ydotool` because KWin does not expose the virtual keyboard or pointer protocols,
-/// so uinput is the only way to synthesise input on this compositor.
 pub struct MouseJiggle {
     shortest: Duration,
     longest: Duration,
@@ -16,6 +13,8 @@ pub struct MouseJiggle {
     screen: Option<Screen>,
     activity: Activity,
     keystroke: Keystroke,
+    /// Connected on the first nudge and dropped on any error, so the next nudge reconnects.
+    input: Option<SyntheticInput>,
 }
 
 /// What the nudge actually does. Some idle watchers only count keyboard events, and some
@@ -53,7 +52,7 @@ impl Activity {
     }
 }
 
-/// Linux input event codes. Shift changes nothing anywhere; the arrow pair returns a list
+/// Shift changes nothing anywhere; the arrow pair returns a list
 /// selection to where it was but does move a text cursor, so it is not the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keystroke {
@@ -61,9 +60,9 @@ pub enum Keystroke {
     ArrowPair,
 }
 
-const KEY_LEFTSHIFT: u16 = 42;
-const KEY_DOWN: u16 = 108;
-const KEY_UP: u16 = 103;
+const KEY_LEFTSHIFT: Key = Key::LeftShift;
+const KEY_DOWN: Key = Key::Down;
+const KEY_UP: Key = Key::Up;
 
 impl Keystroke {
     pub fn from_id(id: i32) -> Self {
@@ -77,7 +76,7 @@ impl Keystroke {
         }
     }
 
-    fn codes(self) -> &'static [u16] {
+    fn codes(self) -> &'static [Key] {
         match self {
             Self::Shift => &[KEY_LEFTSHIFT],
             Self::ArrowPair => &[KEY_DOWN, KEY_UP],
@@ -110,6 +109,7 @@ impl MouseJiggle {
             screen: None,
             activity: Activity::Pointer,
             keystroke: Keystroke::Shift,
+            input: None,
         }
     }
 
@@ -136,29 +136,9 @@ impl MouseJiggle {
         self.keystroke = keystroke;
     }
 
-    /// The binary alone is not enough. Without `ydotoold` running and a socket it can reach,
-    /// every nudge fails and the switch would sit there looking as if it worked.
+    /// Asked of the compositor, so the switch never sits there looking as if it worked.
     pub fn is_available() -> bool {
-        // ydotoold puts its socket in the runtime directory when it has one, and falls back to
-        // /tmp when it does not. Both are worth looking at, and YDOTOOL_SOCKET beats either.
-        let candidates = std::env::var_os("YDOTOOL_SOCKET")
-            .map(|set| vec![std::path::PathBuf::from(set)])
-            .unwrap_or_else(|| {
-                let mut paths = Vec::new();
-                if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
-                    paths.push(std::path::PathBuf::from(runtime).join(".ydotool_socket"));
-                }
-                paths.push(std::path::PathBuf::from("/tmp/.ydotool_socket"));
-                paths
-            });
-
-        candidates.iter().any(|socket| socket.exists())
-            && Command::new("ydotool")
-                .arg("--help")
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok()
+        SyntheticInput::connect().is_ok()
     }
 
     pub fn nudges(&self) -> u32 {
@@ -198,11 +178,11 @@ impl MouseJiggle {
             acted |= match self.screen {
                 Some(screen) => {
                     let (x, y) = pick_point(screen);
-                    Self::move_to(x, y)
+                    self.move_to(x, y)
                 }
                 None => {
                     let (dx, dy) = pick_jump();
-                    Self::move_by(dx, dy)
+                    self.move_by(dx, dy)
                 }
             };
         }
@@ -214,34 +194,39 @@ impl MouseJiggle {
         if acted {
             tracing::debug!(nudges = self.nudges, "pointer moved");
         } else {
-            tracing::warn!("mouse jiggle needs ydotool and a running ydotoold");
+            tracing::warn!("mouse jiggle needs KWin's fake input");
         }
     }
 
-    /// Each key is pressed and released in one call, so an interrupted run cannot leave a
+    /// Each key is pressed and released in one chord, so an interrupted run cannot leave a
     /// modifier stuck down.
-    fn press(&self) -> bool {
-        self.keystroke
-            .codes()
-            .iter()
-            .all(|code| Self::run(&["key", &format!("{code}:1"), &format!("{code}:0")]))
+    fn press(&mut self) -> bool {
+        let codes = self.keystroke.codes();
+        codes.iter().all(|&key| self.send(|input| input.chord(&[key])))
     }
 
-    fn move_to(x: i32, y: i32) -> bool {
-        Self::run(&["mousemove", "--absolute", "-x", &x.to_string(), "-y", &y.to_string()])
+    fn move_to(&mut self, x: i32, y: i32) -> bool {
+        self.send(|input| input.pointer_to(f64::from(x), f64::from(y)))
     }
 
-    fn move_by(dx: i32, dy: i32) -> bool {
-        Self::run(&["mousemove", "--", &dx.to_string(), &dy.to_string()])
+    fn move_by(&mut self, dx: i32, dy: i32) -> bool {
+        self.send(|input| input.pointer_by(f64::from(dx), f64::from(dy)))
     }
 
-    fn run(args: &[&str]) -> bool {
-        Command::new("ydotool")
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+    fn send(&mut self, act: impl FnOnce(&SyntheticInput) -> Result<(), InputError>) -> bool {
+        let outcome = match &self.input {
+            Some(input) => act(input),
+            None => SyntheticInput::connect().and_then(|input| {
+                let sent = act(&input);
+                self.input = Some(input);
+                sent
+            }),
+        };
+        if let Err(err) = &outcome {
+            tracing::debug!(%err, "synthetic input failed");
+            self.input = None;
+        }
+        outcome.is_ok()
     }
 }
 

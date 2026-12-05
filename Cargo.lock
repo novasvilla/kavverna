@@ -1498,6 +1498,7 @@ name = "keep-awake"
 version = "0.6.0"
 dependencies = [
  "fastrand",
+ "synthetic-input",
  "thiserror 2.0.20",
  "tokio",
  "tracing",

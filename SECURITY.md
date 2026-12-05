@@ -22,13 +22,12 @@ permission. There is no network code.
 
 ## Synthetic input
 
-The pointer nudge moves the pointer through `ydotool`, and pressing a key uses the same route.
-That needs `ydotool` installed and its daemon running, which in practice means membership of
-the `input` group, and that makes every input device readable by any process running as you.
+The pointer nudge moves the pointer and presses keys through KWin's fake input protocol,
+`org_kde_kwin_fake_input`, which the desktop file declares in `X-KDE-Wayland-Interfaces`. It goes
+through the compositor only: no daemon, no `input` group, no read access to any input device.
 
-Nothing else uses it. The feature is off by default and does nothing at all without `ydotool`,
-so declining to install it declines the whole cost. Paste as plain text and pasting from the
-picker will need the same thing when they land, and will say so before they are switched on.
+The feature is off by default. Dictation will paste through the same route when it lands, and
+will say so before it is switched on.
 
 ## What it deliberately does not do
 - Fan control. It writes PWM as root and a fan left stopped can damage hardware. It stays out

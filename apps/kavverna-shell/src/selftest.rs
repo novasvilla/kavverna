@@ -5,8 +5,8 @@
 use std::fmt::Write;
 
 /// What the desktop is expected to offer, each checked by asking rather than assumed. `needed`
-/// decides the exit code: ydotool is a trade-off nothing requires yet, so its absence is worth
-/// a line and not a failure.
+/// decides the exit code: only the pointer nudge uses fake input, and it is off by default, so
+/// its absence is worth a line and not a failure.
 struct Check {
     what: &'static str,
     needed: bool,
@@ -46,7 +46,7 @@ pub fn run() -> i32 {
         present: clipboard_history::store::fts5_available(),
     });
     checks.push(Check {
-        what: "ydotool socket",
+        what: "KWin fake input (pointer nudge)",
         needed: false,
         present: keep_awake::MouseJiggle::is_available(),
     });

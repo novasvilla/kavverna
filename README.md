@@ -307,7 +307,6 @@ missing piece names itself instead of failing quietly.
 
 - KDE Plasma 6 on Wayland. Tested on CachyOS with Plasma 6.7 and Qt 6.11.
 - PipeWire for the mixer.
-- `ydotool` only if you later want synthetic paste. Nothing today requires it.
 
 Other distributions are not supported yet, which means untested rather than refused. Everything
 KDE specific is reached over D-Bus and QML imports rather than linked, so widening support is a

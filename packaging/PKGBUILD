@@ -17,7 +17,6 @@ makedepends=('git' 'rust' 'clang' 'pkgconf')
 # generates to bridge Rust and C++, leaving the binary unlinkable. Debug packaging splits the
 # symbols into a second package, which the release then published beside the real one.
 options=('!lto' '!debug')
-optdepends=('ydotool: synthetic paste, once a feature asks for it')
 # The tag, not the tarball GitHub generates from it. A checksum for that tarball cannot exist in
 # a commit made before the tag does, so pinning one here left every tagged commit failing its own
 # verification. The tag is what identifies the source, which is why SKIP is right rather than lax.

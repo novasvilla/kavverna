@@ -15,7 +15,7 @@ Checked with `wayland-info` on KWin 6.7.4:
 | `ext_idle_notifier_v1` v2 | present | Idle-based clearing works, with an inhibitor-aware variant. |
 | `zwlr_layer_shell_v1` v5 | present | The picker can be an edge-anchored surface with keyboard focus. |
 | `zwp_input_method_v1` v1 | present, slot free | Snippet expansion without keylogger-grade access. |
-| `zwp_virtual_keyboard_manager_v1` | absent | `wtype` fails. Synthetic paste needs ydotool. |
+| `zwp_virtual_keyboard_manager_v1` | absent | `wtype` fails. Synthetic input goes through `org_kde_kwin_fake_input`. |
 | `zwlr_foreign_toplevel_manager_v1` | absent | The application that copied cannot be identified. |
 | SQLite 3.53 with FTS5 | present, with pkg-config | Search comes from the system library, nothing bundled. |
 
