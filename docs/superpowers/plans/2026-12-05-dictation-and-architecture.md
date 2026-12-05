@@ -19,7 +19,9 @@ match. Nothing here is silently overwritten.
 | 3b. Tools page (D15) | Nothing yet. | T1 quick toggles, T2 transcribe a file, T3 `Meta+K` shortcut guide. |
 | 4. Release | Nothing yet. | R1 the author commits his own staged work on `main`; R2 CI green; R3 version and tag `v0.7.0` (asked before pushing); R4 install from the GitHub release; R5 `v0.7.1` proves self-update. |
 
-Order from here: A3.5-8, A1, A2, self-update Task 4, Tools T1-T3, Release. The handoff for a
+Order from here (D19): A3.6-8, A1, A2, self-update Task 4, campfire (P4b.4), quick toggles (T1),
+`Meta+K` guide (T3), by-hand checks, release `v0.7.0`; then file transcription (T2) and `v0.7.1`
+through self-update. The handoff for a
 fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
 
 ## Why
@@ -68,6 +70,9 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   ships with Plasma, nothing to install. The one external program Kavverna runs.
 - **D18. The night light button really turns night light on**, even when it was never set up
   (constant 4500 K until switched off, then the earlier settings come back).
+- **D19. What each release carries**, chosen by the author: `v0.7.0` has dictation, the
+  architecture work, self-update, the campfire, quick toggles and the `Meta+K` guide; `v0.7.1`
+  brings file transcription and arrives through self-update, which proves it (R5).
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -391,6 +396,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: D19, file transcription moves to `v0.7.1`, which proves self-update.
 - 2026-12-05 evening: D17 (dark mode through Plasma's own tool) and D18 (night light
   really on); plan `2026-12-05-tools-and-campfire.md` for P4b.4 and T1-T3.
 - 2026-12-05 evening: the author wants the pill's flame to be the logo's campfire in the current
