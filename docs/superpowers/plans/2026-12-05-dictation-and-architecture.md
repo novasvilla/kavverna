@@ -255,6 +255,22 @@ locality). P1 already takes the parts dictation needs.
 | 6 | Qt-free logic out of the Qt crate | process_state.rs, process_view.rs, clipboard_view.rs | Ranking, text and JSON only need `crate::panel`; CI clippy skips the shell | Worth exploring |
 | 7 | ydotool out of keep-awake | mouse_jiggle.rs | Dictation would depend on keep-awake or duplicate input synthesis | Promoted by D4 |
 
+## 4. Release
+
+Once dictation, self-update and the architecture work have been validated by hand on the
+author's machine:
+
+- [ ] R1. The author's own staged work on `main` is committed (by the author or with his
+      message); the work branches are rebased onto it and merged.
+- [ ] R2. CI green on `main`, including the Vulkan build dependencies.
+- [ ] R3. Version raised in the three places that move together (workspace `Cargo.toml`,
+      `packaging/PKGBUILD` with a recomputed checksum, `.SRCINFO`), tag `vX.Y.Z`, the release
+      job publishes the package.
+- [ ] R4. The author installs from the published GitHub release, not from a local build, and
+      confirms it is the new version; then a friend updates the same way.
+
+Pushing to `main`, tagging and publishing are asked for at that moment, never assumed.
+
 ## Ideas, not committed
 
 Transcribing video and audio files to `.srt`, `.vtt` or text with timestamps (from the shelf or
@@ -266,6 +282,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: the author wants the finished work installed from a GitHub release so a friend can
+  update too; added part 4, Release.
 - 2026-12-05: core API settled during review: the session hands the recognizer back
   (`finish` -> text plus recognizer), `WhisperRecognizer::load` takes the Silero VAD path,
   whisper-rs 0.16 bundles whisper.cpp 1.8.3 and needs three workarounds (raw abort callback,
