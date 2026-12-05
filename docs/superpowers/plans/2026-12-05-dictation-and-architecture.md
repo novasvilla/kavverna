@@ -36,6 +36,10 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
 - **D10. Self-update is optional and off by default.** Kavverna never contacts GitHub until the
   user switches updates on in settings. With it off, the only network use left is a model
   download the user starts.
+- **D11. The dictation pill sits at the bottom, centred** on the screen that holds the focused
+  window, above the panel: torch mark burning with the voice, live words (settled solid,
+  tentative faded), elapsed time; it grows to three lines and then scrolls. Built straight in the
+  app, no separate mockup round.
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -196,8 +200,9 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 - [ ] P4.1 Shortcut with hold and tap (C3).
 - [ ] P4.2 Overlay as a layer surface that never takes keyboard focus (like the shelf's edge
       strip): live words, level meter (C8), states listening, thinking, pasted, copied,
-      cancelled. Every colour and size from `Theme.qml`, no explanatory text. Design pass with
-      mockups and reference apps before building.
+      cancelled. Every colour and size from `Theme.qml`, no explanatory text. Placement and look
+      per D11; the torch mark animates with the input level while listening and a light sweeps
+      the text while thinking.
 - [ ] P4.3 Settings: language, model (with the P3 manager), vocabulary, card override.
 - [ ] P4.4 Catalogue entry, `--selftest` lines for the Vulkan device and the model.
 - [ ] P4.5 By hand: dictating into Ghostty with a coding agent, Kate and a browser field;
@@ -260,6 +265,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: the author chose the bottom-centred pill and no mockup round (D11).
 - 2026-12-05: the author made self-update opt-in, off by default (D10).
 - 2026-12-05: P0.5 and P0.6 done. Shift+Insert works everywhere tested, and refocusing the
   starting window works, so C4 now pastes where dictation started.
