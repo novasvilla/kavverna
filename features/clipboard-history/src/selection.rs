@@ -41,6 +41,10 @@ pub const CONCEALED_HINT: &str = "x-kde-passwordManagerHint";
 /// taking the selection destroys the previous owner's offer and looks like a fresh copy.
 const OWN_MARKER: &str = "application/x-kavverna-internal";
 
+/// Carried on a selection we set as though the person had copied it, such as dictated text: the
+/// history records it, and this thread still knows the offer is its own and answers from memory.
+const OWN_COPY: &str = "application/x-kavverna-copy";
+
 /// Plasma's own clipboard puts the content straight back when anything empties the selection,
 /// and marks the offer it re-asserts with this. Reading it as a fresh copy restarts the auto
 /// clear timer, so the two fight each other once a second until one gives up.
@@ -131,6 +135,7 @@ enum Request {
     Offer {
         selection: Selection,
         payload: Payload,
+        marker: &'static str,
     },
     Clear {
         selection: Selection,
@@ -185,7 +190,12 @@ impl SelectionWatcher {
     }
 
     pub fn offer(&self, selection: Selection, payload: Payload) {
-        self.send(Request::Offer { selection, payload });
+        self.send(Request::Offer { selection, payload, marker: OWN_MARKER });
+    }
+
+    /// Like `offer`, but the history records it as a copy the person made.
+    pub fn copy(&self, selection: Selection, payload: Payload) {
+        self.send(Request::Offer { selection, payload, marker: OWN_COPY });
     }
 
     pub fn clear(&self, selection: Selection, finished: Option<SyncSender<bool>>) {
@@ -358,7 +368,10 @@ impl Watcher {
                                 // Our own offer is answered from memory. Reading it through the
                                 // compositor would wait on this same thread to serve it, and
                                 // the wait would win.
-                                if types.iter().any(|offered| offered == OWN_MARKER) {
+                                if types
+                                    .iter()
+                                    .any(|offered| offered == OWN_MARKER || offered == OWN_COPY)
+                                {
                                     self.clipboard_source
                                         .as_ref()
                                         .and_then(|source| {
@@ -388,13 +401,13 @@ impl Watcher {
                     }
                 }
             }
-            Request::Offer { selection, payload } => {
+            Request::Offer { selection, payload, marker } => {
                 self.forget_source(selection);
                 let source = manager.create_data_source(qh, ());
                 for mime in offered_types(&payload) {
                     source.offer(mime.to_string());
                 }
-                source.offer(OWN_MARKER.to_string());
+                source.offer(marker.to_string());
                 self.served.insert(source.id().protocol_id(), encode(&payload));
 
                 match selection {
@@ -756,7 +769,7 @@ impl Dispatch<ExtDataControlSourceV1, ()> for Watcher {
                 let Some(bytes) = state.served.get(&id) else {
                     return;
                 };
-                if mime_type == OWN_MARKER {
+                if mime_type == OWN_MARKER || mime_type == OWN_COPY {
                     write_all_before(fd, b"");
                 } else {
                     write_all_before(fd, bytes);

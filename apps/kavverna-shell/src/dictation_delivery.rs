@@ -1,0 +1,93 @@
+use clipboard_history::selection::{
+    CONCEALED_HINT, CapturePolicy, Payload, Selection, SelectionWatcher, preferred_text,
+};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+use synthetic_input::{Key, SyntheticInput};
+
+/// Lets the compositor hand the new selection to the window before the paste asks for it.
+const BEFORE_PASTE: Duration = Duration::from_millis(80);
+/// The window reads the selection after the chord arrives, so it must still be ours until then.
+const BEFORE_RESTORE: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Delivered {
+    Pasted,
+    /// On the clipboard, but the paste chord could not be sent.
+    Copied,
+    /// No clipboard to put it on.
+    Lost,
+}
+
+/// Its own clipboard connection, so delivery works whether or not the history is installed.
+/// Held for as long as dictation is on: the clipboard put back after a paste belongs to this
+/// connection, and closing it would empty the clipboard.
+#[derive(Default)]
+pub struct Delivery {
+    watcher: Option<SelectionWatcher>,
+    input: Option<SyntheticInput>,
+}
+
+impl Delivery {
+    /// Connects ahead of the first paste, so the clipboard's current content is known by then.
+    pub fn prepare(&mut self) {
+        if self.watcher.is_none() {
+            let policy = CapturePolicy {
+                read_content: AtomicBool::new(false),
+                images_and_files: AtomicBool::new(false),
+                primary_selection: AtomicBool::new(false),
+            };
+            match SelectionWatcher::start(Arc::new(policy), Box::new(|_| {})) {
+                Ok(watcher) => self.watcher = Some(watcher),
+                Err(err) => tracing::error!(%err, "no clipboard for dictation"),
+            }
+        }
+        if self.input.is_none() {
+            match SyntheticInput::connect() {
+                Ok(input) => self.input = Some(input),
+                Err(err) => tracing::warn!(%err, "dictation can copy but not paste"),
+            }
+        }
+    }
+
+    /// Pastes into whatever has focus, and puts back the text the clipboard held before.
+    /// Anything else it held is not put back; the history still has it.
+    pub fn deliver(&mut self, text: &str) -> Delivered {
+        self.prepare();
+        let Some(watcher) = &self.watcher else {
+            return Delivered::Lost;
+        };
+        let previous = previous_text(watcher);
+        watcher.copy(Selection::Clipboard, Payload::Text(text.to_owned()));
+        watcher.copy(Selection::Primary, Payload::Text(text.to_owned()));
+
+        let Some(input) = &self.input else {
+            return Delivered::Copied;
+        };
+        std::thread::sleep(BEFORE_PASTE);
+        // Shift+Insert pastes the clipboard in terminals as well, where Ctrl+V does not.
+        if let Err(err) = input.chord(&[Key::LeftShift, Key::Insert]) {
+            tracing::warn!(%err, "the paste chord did not reach KWin");
+            self.input = None;
+            return Delivered::Copied;
+        }
+        std::thread::sleep(BEFORE_RESTORE);
+        if let Some(previous) = previous {
+            watcher.offer(Selection::Clipboard, Payload::Text(previous));
+        }
+        Delivered::Pasted
+    }
+}
+
+/// A password is left alone: put back without its hint, it would sit on the clipboard as
+/// plain text.
+fn previous_text(watcher: &SelectionWatcher) -> Option<String> {
+    let types = watcher.ask_current(None).types;
+    if types.iter().any(|mime| mime == CONCEALED_HINT) {
+        return None;
+    }
+    let mime = preferred_text(&types)?;
+    let bytes = watcher.ask_current(Some(mime)).content?;
+    String::from_utf8(bytes).ok().filter(|text| !text.is_empty())
+}
