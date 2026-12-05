@@ -12,6 +12,7 @@ ColumnLayout {
     required property var features
     required property var mixer
     required property var shelf
+    required property var dictation
     /// A row for a utility that was removed would offer settings for something not
     /// running, so each one answers for the utility that owns it.
     required property var shows
@@ -304,6 +305,212 @@ ColumnLayout {
                     onSwitched: (wanted) => page.mixer.choose_output_in_cycle(
                         page.mixer.output_ids[index], wanted)
                 }
+            }
+        }
+    }
+
+    Section {
+        id: dictationSection
+        theme: page.theme
+        title: "DICTATION"
+        detail: "Speech model, language, words, graphics card"
+        spacing: page.theme.pad
+        open: page.openSection === "DICTATION"
+        onToggled: page.openSection = open ? "" : "DICTATION"
+        onOpenChanged: if (open) page.dictation.survey()
+        visible: page.shows("dictation")
+
+        readonly property var models: JSON.parse(page.dictation.models_json || "[]")
+        readonly property bool downloading: models.some((model) => model.progress >= 0)
+        readonly property var languages: ["es", "en", "auto"]
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: page.theme.gapSnug
+
+            Label {
+                text: "Model"
+                font.pixelSize: page.theme.textStrong
+                font.bold: true
+                color: page.theme.primaryText
+            }
+
+            Repeater {
+                model: dictationSection.models
+
+                delegate: ColumnLayout {
+                    id: modelRow
+                    required property var modelData
+                    readonly property bool downloading: modelData.progress >= 0
+
+                    Layout.fillWidth: true
+                    spacing: page.theme.gapTight
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: page.theme.gapSnug
+
+                        Label {
+                            text: modelRow.modelData.label
+                            font.pixelSize: page.theme.textBody
+                            font.bold: modelRow.modelData.inUse
+                            color: page.theme.primaryText
+                        }
+
+                        Label {
+                            visible: modelRow.modelData.recommended
+                            text: "Recommended"
+                            font.pixelSize: page.theme.textFine
+                            font.bold: true
+                            color: page.theme.accent
+                            leftPadding: page.theme.gapTight
+                            rightPadding: page.theme.gapTight
+                            topPadding: 1
+                            bottomPadding: 1
+                            background: Rectangle {
+                                radius: page.theme.radiusSmall
+                                color: page.theme.selected
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Label {
+                            text: modelRow.modelData.size
+                            font.pixelSize: page.theme.textSmall
+                            color: page.theme.secondaryText
+                        }
+
+                        PillButton {
+                            theme: page.theme
+                            compact: true
+                            visible: !modelRow.modelData.installed
+                            active: modelRow.downloading
+                            enabled: modelRow.downloading || !dictationSection.downloading
+                            text: modelRow.downloading
+                                  ? Math.floor(modelRow.modelData.progress * 100) + "%"
+                                  : "Download"
+                            onClicked: if (!modelRow.downloading)
+                                           page.dictation.download(modelRow.modelData.id)
+                        }
+
+                        IconButton {
+                            theme: page.theme
+                            source: "dialog-cancel"
+                            size: page.theme.iconSmall
+                            visible: modelRow.downloading
+                            text: "Cancel"
+                            onClicked: page.dictation.cancel_download()
+                        }
+
+                        PillButton {
+                            theme: page.theme
+                            compact: true
+                            visible: modelRow.modelData.installed
+                            active: modelRow.modelData.inUse
+                            text: modelRow.modelData.inUse ? "In use" : "Use"
+                            onClicked: if (!modelRow.modelData.inUse)
+                                           page.dictation.use_model(modelRow.modelData.id)
+                        }
+
+                        ConfirmButton {
+                            theme: page.theme
+                            source: "edit-delete"
+                            visible: modelRow.modelData.installed
+                            text: "Delete"
+                            confirmText: "Delete?"
+                            onConfirmed: page.dictation.delete_model(modelRow.modelData.id)
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: modelRow.downloading
+                        implicitHeight: 2
+                        radius: 1
+                        color: page.theme.sunken
+
+                        Rectangle {
+                            width: parent.width * Math.max(0, modelRow.modelData.progress)
+                            height: parent.height
+                            radius: 1
+                            color: page.theme.accent
+                        }
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: page.dictation.download_notice.length > 0
+                text: page.dictation.download_notice
+                font.pixelSize: page.theme.textSmall
+                color: page.theme.ember
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ChoiceRow {
+            theme: page.theme
+            title: "Language"
+            choices: [
+                { label: "Español", value: 0 },
+                { label: "English", value: 1 },
+                { label: "Automatic", value: 2 }
+            ]
+            current: dictationSection.languages.indexOf(page.dictation.language)
+            onPicked: (value) => page.dictation.choose_language(dictationSection.languages[value])
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: page.theme.gapSnug
+
+            Label {
+                text: "Words"
+                font.pixelSize: page.theme.textStrong
+                font.bold: true
+                color: page.theme.primaryText
+            }
+
+            TextField {
+                id: dictationWords
+                Layout.fillWidth: true
+                text: page.dictation.words
+                placeholderText: "Comma separated"
+                placeholderTextColor: page.theme.mutedText
+                font.pixelSize: page.theme.textBody
+                color: page.theme.primaryText
+                selectionColor: page.theme.selected
+                selectedTextColor: page.theme.primaryText
+                onEditingFinished: if (text !== page.dictation.words)
+                                       page.dictation.choose_words(text)
+                background: Rectangle {
+                    radius: page.theme.radiusSmall
+                    color: page.theme.sunken
+                    border.width: dictationWords.activeFocus ? 1 : 0
+                    border.color: page.theme.accent
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: page.theme.gapSnug
+
+            Label {
+                text: "Graphics card"
+                font.pixelSize: page.theme.textStrong
+                font.bold: true
+                color: page.theme.primaryText
+            }
+
+            ChoiceList {
+                theme: page.theme
+                choices: [{ label: "Automatic", value: -1 }]
+                         .concat(JSON.parse(page.dictation.cards_json || "[]"))
+                current: page.dictation.card
+                onPicked: (value) => page.dictation.choose_card(value)
             }
         }
     }

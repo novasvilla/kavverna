@@ -314,9 +314,9 @@ matter of adding backends rather than rewriting.
 
 ## Private by default
 
-Kavverna itself sends nothing off the machine. There is no account, no telemetry, no update
-check and no network code of any kind. The one exception is made by another program: the AI
-agents utility can ask your installed Claude Code for its usage, and Claude Code contacts
+Kavverna connects to the network only to download a speech model you ask for, from
+huggingface.co, verified by checksum. There is no account, no telemetry and no update check.
+The AI agents utility can ask your installed Claude Code for its usage, and Claude Code contacts
 Anthropic with its own sign-in to answer, the same as when you type `/usage`. Kavverna makes no
 network request and reads no credential for it. What you copy is stored under `$XDG_DATA_HOME/kavverna` in a database only
 your user can read, and the settings live beside it with the same permissions. All of it can be

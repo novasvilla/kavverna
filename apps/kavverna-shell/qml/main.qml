@@ -316,6 +316,8 @@ Window {
     DictationView {
         id: dictation
         Component.onCompleted: attach()
+        // 7 is NoModel, numbered in dictation_view.rs; the panel itself is opened from Rust.
+        onPhaseChanged: if (phase === 7) settingsPage.openSection = "DICTATION"
     }
 
     DictationPill {
@@ -773,6 +775,7 @@ Window {
                     features: features
                     mixer: mixer
                     shelf: shelfBridge
+                    dictation: dictation
                     shows: root.shows
                     visible: hub.showing_settings
                 }

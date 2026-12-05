@@ -12,8 +12,8 @@ build that produced the binary, stamped by CI and zero for anything built by han
   `input` group to join. ydotool left the optional dependencies, and `--selftest` checks for
   KWin's fake input instead of ydotool's socket.
 - **Building needs whisper.cpp's Vulkan tools:** cmake, the Vulkan and SPIR-V headers and
-  `glslc`. Speech recognition for dictation is being built on whisper.cpp, and the package now
-  depends on the Vulkan loader for it.
+  `glslc`. Dictation recognises speech with whisper.cpp on the graphics card, and the package
+  now depends on the Vulkan loader for it.
 
 ## 0.6.0
 

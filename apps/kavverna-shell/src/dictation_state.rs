@@ -1,15 +1,18 @@
 use crate::dictation_delivery::{Delivered, Delivery};
 use crate::settings;
 use dictation::{
-    Config, Device, Dictation, DictationError, Engine, Microphone, Progress, Recognizer,
-    Vocabulary, WhisperRecognizer,
+    CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
+    MODEL_SOURCE, Microphone, Model, ModelStore, Progress, Recognizer, VAD, VAD_SOURCE, Vocabulary,
+    WhisperRecognizer,
 };
 use feature_catalog::Feature;
 use kde_bridge::windows::WindowRef;
 use preferences::Preferences;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -26,8 +29,7 @@ const LIVE_EVERY: Duration = Duration::from_millis(500);
 const LIVE_WINDOW: Duration = Duration::from_secs(25);
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo.bin";
-const VAD_MODEL: &str = "ggml-silero-v5.1.2.bin";
-const DEFAULT_WORDS: [&str; 8] =
+pub const DEFAULT_WORDS: [&str; 8] =
     ["Kavverna", "PipeWire", "KDE", "Claude Code", "cargo", "pactl", "GitHub", "pull request"];
 const DEFAULT_REPLACEMENTS: [(&str, &str); 4] =
     [("caverna", "Kavverna"), ("pywire", "PipeWire"), ("piwire", "PipeWire"), ("pact1", "pactl")];
@@ -56,12 +58,23 @@ pub struct Snapshot {
     pub elapsed: Duration,
     /// The screen the pill shows on. Empty until dictation knows which window it serves.
     pub output: String,
+    /// Catalogue id, bytes held and bytes expected of the model being downloaded.
+    pub download: Option<(String, u64, u64)>,
+    /// Why the last download stopped, empty when it finished or was cancelled.
+    pub download_failed: String,
 }
 
 pub enum Command {
     KeyPressed,
     KeyReleased,
     Cancel,
+    /// A catalogue id. Only ever sent by the person pressing Download.
+    Download(&'static str),
+    CancelDownload,
+    Delete(&'static str),
+    Use(&'static str),
+    /// Find the graphics cards, which wakes every driver, so only once settings ask for them.
+    Survey,
 }
 
 enum Event {
@@ -164,6 +177,7 @@ pub fn run(on_change: impl Fn()) {
         *held = Some(events_out.clone());
     }
     let mut on: Option<On> = None;
+    let mut models = Models::default();
     let mut seen: Option<u64> = None;
     let mut wanted = false;
 
@@ -192,18 +206,202 @@ pub fn run(on_change: impl Fn()) {
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        if let Some(on) = on.as_mut() {
-            if let Some(event) = event {
-                on.handle(event, &events, &on_change);
+        match event {
+            Some(Event::Command(Command::Download(id), _)) => models.download(id, &on_change),
+            Some(Event::Command(Command::CancelDownload, _)) => models.cancel(),
+            Some(Event::Command(Command::Delete(id), _)) => {
+                if let Some(path) = models.delete(id, &on_change)
+                    && let Some(on) = on.as_mut()
+                {
+                    on.forget(&path);
+                }
             }
+            Some(Event::Command(Command::Use(id), _)) => models.choose(id, &on_change),
+            Some(Event::Command(Command::Survey, _)) => survey(&on_change),
+            Some(event) => {
+                if let Some(on) = on.as_mut() {
+                    on.handle(event, &events, &on_change);
+                }
+            }
+            None => {}
+        }
+        if let Some(on) = on.as_mut() {
             on.tick(Instant::now(), &on_change);
         }
+        models.tick(&on_change);
     }
 }
 
-fn publish(snapshot: Snapshot, on_change: &dyn Fn()) {
-    *lock() = Some(snapshot);
+fn survey(on_change: &dyn Fn()) {
+    if HARDWARE.get().is_none() {
+        let _ = HARDWARE.set(Hardware {
+            cards: dictation::cards(),
+            main_memory: dictation::main_card_memory(),
+        });
+        on_change();
+    }
+}
+
+fn catalogued(id: &str) -> Option<&'static Model> {
+    CATALOGUE.iter().find(|model| model.id == id)
+}
+
+struct Fetch {
+    model: &'static Model,
+    cancel: Arc<AtomicBool>,
+    held: Arc<AtomicU64>,
+    worker: JoinHandle<Result<(), DownloadError>>,
+}
+
+/// Downloads run on a thread of their own, so a key press is never kept waiting behind one;
+/// the loop only reads how far it got, once a tick.
+#[derive(Default)]
+struct Models {
+    fetch: Option<Fetch>,
+    shown: Option<(String, u64, u64)>,
+}
+
+impl Models {
+    fn download(&mut self, id: &str, on_change: &dyn Fn()) {
+        let (Some(model), Some(store)) = (catalogued(id), ModelStore::local()) else {
+            return;
+        };
+        if self.fetch.is_some() || store.holds(model) {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(AtomicU64::new(0));
+        let worker = {
+            let (cancel, held) = (cancel.clone(), held.clone());
+            std::thread::spawn(move || {
+                let report = |bytes, _| held.store(bytes, Ordering::Relaxed);
+                dictation::download(&store, model, MODEL_SOURCE, report, &cancel)?;
+                if !store.holds(&VAD) {
+                    dictation::download(&store, &VAD, VAD_SOURCE, |_, _| {}, &cancel)?;
+                }
+                Ok(())
+            })
+        };
+        tracing::info!(model = model.id, "downloading a speech model");
+        self.fetch = Some(Fetch { model, cancel, held, worker });
+        self.shown = Some((model.id.to_owned(), 0, model.bytes));
+        publish_download(self.shown.clone(), String::new(), on_change);
+    }
+
+    fn cancel(&self) {
+        if let Some(fetch) = &self.fetch {
+            fetch.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Returns the deleted file, so a recognizer loaded from it can be let go.
+    fn delete(&self, id: &str, on_change: &dyn Fn()) -> Option<PathBuf> {
+        let (model, store) = (catalogued(id)?, ModelStore::local()?);
+        // The download thread is still writing this model's partial file.
+        if self.fetch.as_ref().is_some_and(|fetch| fetch.model.id == model.id) {
+            return None;
+        }
+        let path = store.path(model);
+        let in_use = self::model().as_deref() == Some(path.as_path());
+        if let Err(err) = store.delete(model) {
+            tracing::error!(%err, model = model.id, "could not delete a speech model");
+            return None;
+        }
+        if in_use {
+            settings::put_text(settings::DICTATION_MODEL, "");
+        }
+        tracing::info!(model = model.id, "deleted a speech model");
+        on_change();
+        Some(path)
+    }
+
+    fn choose(&self, id: &str, on_change: &dyn Fn()) {
+        let (Some(model), Some(store)) = (catalogued(id), ModelStore::local()) else {
+            return;
+        };
+        if store.holds(model) {
+            settings::put_text(settings::DICTATION_MODEL, model.file);
+            on_change();
+        }
+    }
+
+    fn tick(&mut self, on_change: &dyn Fn()) {
+        let Some(fetch) = &self.fetch else {
+            return;
+        };
+        if !fetch.worker.is_finished() {
+            let now = Some((
+                fetch.model.id.to_owned(),
+                fetch.held.load(Ordering::Relaxed),
+                fetch.model.bytes,
+            ));
+            if now != self.shown {
+                self.shown = now;
+                publish_download(self.shown.clone(), String::new(), on_change);
+            }
+            return;
+        }
+        let fetch = self.fetch.take().expect("checked just above");
+        self.shown = None;
+        let failed = match fetch.worker.join() {
+            Ok(Ok(())) => {
+                tracing::info!(model = fetch.model.id, "speech model downloaded");
+                // Otherwise the first model downloaded would sit unused until Use was pressed.
+                if model().is_none() {
+                    settings::put_text(settings::DICTATION_MODEL, fetch.model.file);
+                }
+                String::new()
+            }
+            Ok(Err(DownloadError::Cancelled)) => String::new(),
+            Ok(Err(err)) => {
+                tracing::error!(%err, model = fetch.model.id, "speech model download failed");
+                capitalised(&err.to_string())
+            }
+            Err(_) => "The download stopped unexpectedly".to_owned(),
+        };
+        publish_download(None, failed, on_change);
+    }
+}
+
+fn capitalised(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// The dictation's own snapshots are built from scratch, so the download they know nothing
+/// about is carried over rather than wiped.
+fn publish(mut snapshot: Snapshot, on_change: &dyn Fn()) {
+    {
+        let mut held = lock();
+        if let Some(old) = held.take() {
+            snapshot.download = old.download;
+            snapshot.download_failed = old.download_failed;
+        }
+        *held = Some(snapshot);
+    }
     on_change();
+}
+
+fn publish_download(download: Option<(String, u64, u64)>, failed: String, on_change: &dyn Fn()) {
+    {
+        let mut held = lock();
+        let snapshot = held.get_or_insert_with(Snapshot::default);
+        snapshot.download = download;
+        snapshot.download_failed = failed;
+    }
+    on_change();
+}
+
+/// The graphics cards and the main one's memory, found once.
+pub struct Hardware {
+    pub cards: Vec<Card>,
+    pub main_memory: Option<u64>,
+}
+
+static HARDWARE: OnceLock<Hardware> = OnceLock::new();
+
+pub fn hardware() -> Option<&'static Hardware> {
+    HARDWARE.get()
 }
 
 fn enabled_in(prefs: &Preferences) -> bool {
@@ -276,6 +474,7 @@ impl On {
                         silent: progress.silent,
                         elapsed: now.duration_since(taking.started),
                         output: output_of(self.target.as_ref()),
+                        ..Snapshot::default()
                     },
                     on_change,
                 );
@@ -291,6 +490,16 @@ impl On {
                 }
             }
             Event::Command(Command::Cancel, _) => self.cancel(on_change),
+            Event::Command(_, _) => {}
+        }
+    }
+
+    /// A deleted model's recognizer is let go now rather than when it next sits idle.
+    fn forget(&mut self, model: &Path) {
+        if self.taking.is_none()
+            && self.engine.as_ref().is_some_and(|(choice, _)| choice.model == model)
+        {
+            self.engine = None;
         }
     }
 
@@ -327,6 +536,7 @@ impl On {
             tracing::warn!("no speech model in {}", models_dir().display());
             self.trigger.done();
             self.show(Phase::NoModel, SHOWN_LONGER, on_change);
+            crate::panel::open_settings();
             return;
         };
         let microphone = match Microphone::open(None) {
@@ -381,8 +591,7 @@ impl On {
             },
             Err(err) => self.failed(&err, on_change),
         }
-        // A press made while the text was being decoded must not start another dictation.
-        while events.try_recv().is_ok() {}
+        drop_keys(events, &self.events);
         self.trigger.done();
     }
 
@@ -447,14 +656,33 @@ impl On {
     }
 }
 
+/// A press made while the text was being decoded must not start another dictation, but a
+/// settings command sent meanwhile still has to arrive.
+fn drop_keys(events: &Receiver<Event>, again: &Sender<Event>) {
+    let kept: Vec<Event> = events
+        .try_iter()
+        .filter(|event| {
+            !matches!(
+                event,
+                Event::Progress(_)
+                    | Event::Command(
+                        Command::KeyPressed | Command::KeyReleased | Command::Cancel,
+                        _
+                    )
+            )
+        })
+        .collect();
+    for event in kept {
+        let _ = again.send(event);
+    }
+}
+
 fn output_of(target: Option<&WindowRef>) -> String {
     target.map(|target| target.output.clone()).unwrap_or_default()
 }
 
 fn models_dir() -> PathBuf {
-    directories::ProjectDirs::from("dev", "", "kavverna")
-        .map(|dirs| dirs.data_dir().join("models"))
-        .unwrap_or_default()
+    ModelStore::local().map(|store| store.root().to_owned()).unwrap_or_default()
 }
 
 /// The model in use, for the self-test.
@@ -470,27 +698,30 @@ fn model_in(dir: &Path, chosen: &str) -> Option<PathBuf> {
 }
 
 fn vad_in(dir: &Path) -> Option<PathBuf> {
-    Some(dir.join(VAD_MODEL)).filter(|path| path.is_file())
+    Some(dir.join(VAD.file)).filter(|path| path.is_file())
 }
 
+/// Each list falls back to its default only while it was never set, so editing the words in
+/// settings keeps the replacements nobody has a control for yet.
 fn vocabulary_in(prefs: &Preferences) -> Vocabulary {
-    let words = prefs.texts(settings::DICTATION_WORDS).unwrap_or_default();
-    let replacements: Vec<(String, String)> = prefs
-        .texts(settings::DICTATION_REPLACEMENTS)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|entry| entry.split_once('\t'))
-        .map(|(alias, word)| (alias.to_owned(), word.to_owned()))
-        .collect();
-    if words.is_empty() && replacements.is_empty() {
-        return Vocabulary {
-            words: DEFAULT_WORDS.map(str::to_owned).to_vec(),
-            replacements: DEFAULT_REPLACEMENTS
-                .map(|(alias, word)| (alias.to_owned(), word.to_owned()))
-                .to_vec(),
-        };
-    }
+    let words = words_in(prefs);
+    let replacements = match prefs.texts(settings::DICTATION_REPLACEMENTS) {
+        Some(entries) => entries
+            .iter()
+            .filter_map(|entry| entry.split_once('\t'))
+            .map(|(alias, word)| (alias.to_owned(), word.to_owned()))
+            .collect(),
+        None => {
+            DEFAULT_REPLACEMENTS.map(|(alias, word)| (alias.to_owned(), word.to_owned())).to_vec()
+        }
+    };
     Vocabulary { words, replacements }
+}
+
+pub fn words_in(prefs: &Preferences) -> Vec<String> {
+    prefs
+        .texts(settings::DICTATION_WORDS)
+        .unwrap_or_else(|| DEFAULT_WORDS.map(str::to_owned).to_vec())
 }
 
 #[cfg(test)]
@@ -575,8 +806,44 @@ mod tests {
         let mut prefs = blank();
         prefs.set_texts(settings::DICTATION_REPLACEMENTS, &["kuber\tKubernetes".into()]);
         let vocabulary = vocabulary_in(&prefs);
-        assert!(vocabulary.words.is_empty());
+        assert!(vocabulary.words.contains(&"PipeWire".to_owned()));
         assert_eq!(vocabulary.replacements, [("kuber".to_owned(), "Kubernetes".to_owned())]);
+    }
+
+    #[test]
+    fn setting_the_words_keeps_the_default_replacements() {
+        let mut prefs = blank();
+        prefs.set_texts(settings::DICTATION_WORDS, &["Kubernetes".into()]);
+        let vocabulary = vocabulary_in(&prefs);
+        assert_eq!(vocabulary.words, ["Kubernetes"]);
+        assert_eq!(vocabulary.correct("caverna"), "Kavverna");
+    }
+
+    #[test]
+    fn words_cleared_on_purpose_stay_cleared() {
+        let mut prefs = blank();
+        prefs.set_texts(settings::DICTATION_WORDS, &[]);
+        assert!(vocabulary_in(&prefs).words.is_empty());
+    }
+
+    #[test]
+    fn a_dictation_snapshot_keeps_the_download_going_on() {
+        publish_download(Some(("small".to_owned(), 5, 10)), String::new(), &|| {});
+        publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, &|| {});
+        assert_eq!(get().phase, Phase::Idle);
+        assert_eq!(get().download, Some(("small".to_owned(), 5, 10)));
+    }
+
+    #[test]
+    fn a_settings_command_sent_while_decoding_survives_the_drain() {
+        let (events_out, events) = channel();
+        for command in [Command::KeyPressed, Command::Use("small"), Command::KeyReleased] {
+            events_out.send(Event::Command(command, Instant::now())).unwrap();
+        }
+        drop_keys(&events, &events_out);
+        let left: Vec<Event> = events.try_iter().collect();
+        assert_eq!(left.len(), 1);
+        assert!(matches!(left[0], Event::Command(Command::Use("small"), _)));
     }
 
     #[test]

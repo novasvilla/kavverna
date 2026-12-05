@@ -1,8 +1,19 @@
 # Privacy
 
-Kavverna has no network code. Not a disabled telemetry switch, not an update check that can be
-turned off: no HTTP client is linked into the binary at all. You can check with
-`cargo tree | grep -iE 'reqwest|hyper|curl'` and get nothing back.
+Kavverna connects to the network only to download a speech model you ask for, from
+huggingface.co, verified by checksum. There is no telemetry, no account and no update check.
+
+## Speech models
+
+A model is fetched only when you press Download beside it in the dictation settings, never at
+start-up and never on its own. It comes over HTTPS from huggingface.co, and the file is kept only
+if its SHA-256 matches the one written into Kavverna; a download that does not match is deleted.
+The first model you download brings the small voice detection model with it, from the same
+site. The one HTTP client in the binary is linked by the dictation crate alone, which
+`cargo tree -i ureq` shows.
+
+Speech is recognised on this machine, on a graphics card or the processor. The audio is held in
+memory for the length of one dictation and is never written to disk or sent anywhere.
 
 ## The AI agents utility and Claude Code
 
@@ -33,6 +44,7 @@ read.
 | Copied images | `$XDG_DATA_HOME/kavverna/clipboard-images/` | your user only, `0700` |
 | The shelf | `$XDG_DATA_HOME/kavverna/shelf/` | your user only, `0700` |
 | Settings | `$XDG_CONFIG_HOME/kavverna/settings.json` | your user only, `0600` |
+| Speech models | `$XDG_DATA_HOME/kavverna/models/` | your user only, `0700` |
 
 The shelf stores local files by path, never by copy. Only content with no file behind it, an
 image dragged out of a browser or a snippet of dropped text, is written there, and taking an
