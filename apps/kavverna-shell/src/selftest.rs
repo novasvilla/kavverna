@@ -50,6 +50,16 @@ pub fn run() -> i32 {
         needed: false,
         present: keep_awake::MouseJiggle::is_available(),
     });
+    checks.push(Check {
+        what: "Vulkan device for dictation",
+        needed: false,
+        present: matches!(dictation::main_device(), dictation::Device::Gpu(_)),
+    });
+    checks.push(Check {
+        what: "Dictation model",
+        needed: false,
+        present: crate::dictation_state::model().is_some(),
+    });
 
     let mut out = String::new();
     let _ = writeln!(out, "Kavverna {} on {}", crate::remote::version(), distribution());

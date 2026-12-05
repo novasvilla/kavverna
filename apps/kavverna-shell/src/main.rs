@@ -13,6 +13,8 @@ mod awake_state;
 mod clipboard_state;
 mod clipboard_view;
 mod command;
+mod dictation_delivery;
+mod dictation_state;
 mod features_view;
 mod jiggle_state;
 mod launch_at_login;
@@ -136,6 +138,23 @@ fn main() {
     if settings::is_installed(Feature::SystemMonitor) {
         std::thread::spawn(|| {
             process_state::run(std::time::Duration::from_secs(2), process_view::publish)
+        });
+    }
+    if settings::is_installed(Feature::Dictation) {
+        std::thread::spawn(|| {
+            dictation_state::run(|| {
+                let now = dictation_state::get();
+                tracing::trace!(
+                    phase = ?now.phase,
+                    settled = now.settled,
+                    tentative = now.tentative,
+                    level = now.level,
+                    silent = now.silent,
+                    elapsed = ?now.elapsed,
+                    output = now.output,
+                    "dictation"
+                );
+            })
         });
     }
     if settings::is_installed(Feature::Shelf) {

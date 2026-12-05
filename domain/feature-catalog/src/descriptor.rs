@@ -190,7 +190,7 @@ impl Feature {
             },
             Self::Dictation => Descriptor {
                 title: "Dictation",
-                summary: "Speak and have the words pasted where you are typing",
+                summary: "Speak and have the words pasted where you are typing.",
                 group: Group::Tools,
                 icon: "audio-input-microphone",
                 energy: EnergyProfile::Idle,

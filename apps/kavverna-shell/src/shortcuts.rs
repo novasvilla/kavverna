@@ -1,6 +1,7 @@
+use crate::dictation_state::{self, Command};
 use crate::{awake_state, mixer_state, panel, settings};
 use feature_catalog::Feature;
-use kde_bridge::shortcuts::{ALT, CONTROL, Shortcut, ShortcutEvent};
+use kde_bridge::shortcuts::{ALT, CONTROL, META, Shortcut, ShortcutEvent};
 
 const COMPONENT: &str = "kavverna";
 const FRIENDLY: &str = "Kavverna";
@@ -11,10 +12,11 @@ const TOGGLE_AWAKE: &str = "toggle-awake";
 const MUTE_EVERY_INPUT: &str = "mute-every-input";
 const NEXT_OUTPUT: &str = "next-output";
 const SHOW_SHELF: &str = "show-shelf";
+const DICTATE: &str = "dictate";
 
-/// Ctrl+Alt and a letter throughout, rather than the reference app's four-key combinations: it
-/// is the shape a Linux user already reaches for, and Plasma leaves that row free. The key here
-/// is only a default, so one somebody rebinds in System Settings is kept.
+/// Ctrl+Alt and a letter for all but dictation, rather than the reference app's four-key
+/// combinations: it is the shape a Linux user already reaches for, and Plasma leaves that row
+/// free. The key here is only a default, so one somebody rebinds in System Settings is kept.
 const KEYS: &[(&str, Option<Feature>, &str, i32)] = &[
     (SHOW_PANEL, None, "Show Kavverna", CONTROL | ALT | b'K' as i32),
     (
@@ -34,6 +36,9 @@ const KEYS: &[(&str, Option<Feature>, &str, i32)] = &[
     // Fires even mid-drag: KWin's drag filter eats only Escape, so this is the way to summon
     // the shelf with a file already in hand.
     (SHOW_SHELF, Some(Feature::Shelf), "Show the shelf", CONTROL | ALT | b'S' as i32),
+    // A Meta chord never reaches a terminal as Escape, so it cannot interrupt a coding agent
+    // there when Kavverna is closed.
+    (DICTATE, Some(Feature::Dictation), "Dictate", META | b'H' as i32),
 ];
 
 /// A utility that was switched off registers nothing, so System Settings never lists a Kavverna
@@ -59,8 +64,17 @@ pub fn serve(runtime: tokio::runtime::Handle) {
 
     std::thread::spawn(move || {
         for event in incoming {
-            let ShortcutEvent::Pressed(action) = event else {
-                continue;
+            let action = match event {
+                ShortcutEvent::Pressed(action) if action == DICTATE => {
+                    dictation_state::send(Command::KeyPressed);
+                    continue;
+                }
+                ShortcutEvent::Released(action) if action == DICTATE => {
+                    dictation_state::send(Command::KeyReleased);
+                    continue;
+                }
+                ShortcutEvent::Released(_) => continue,
+                ShortcutEvent::Pressed(action) => action,
             };
             tracing::info!(%action, "global shortcut");
             match action.as_str() {
@@ -88,8 +102,15 @@ mod tests {
     /// which is worse than not registering it, because System Settings then shows it.
     #[test]
     fn every_declared_shortcut_has_somewhere_to_go() {
-        let handled =
-            [SHOW_PANEL, SHOW_CLIPBOARD, TOGGLE_AWAKE, MUTE_EVERY_INPUT, NEXT_OUTPUT, SHOW_SHELF];
+        let handled = [
+            SHOW_PANEL,
+            SHOW_CLIPBOARD,
+            TOGGLE_AWAKE,
+            MUTE_EVERY_INPUT,
+            NEXT_OUTPUT,
+            SHOW_SHELF,
+            DICTATE,
+        ];
 
         for (action, _, _, _) in KEYS {
             assert!(handled.contains(action), "{action} is registered and never answered");
