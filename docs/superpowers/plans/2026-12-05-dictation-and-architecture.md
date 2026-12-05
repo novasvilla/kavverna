@@ -64,6 +64,11 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   transcription, and a shortcut guide shown as a centred overlay in the style of Omarchy, opened
   with `Meta+K`.
 - **D16. D-Bus answers stay as they are** for a switched-off or removed utility: no new error.
+- **D17. Plasma's own tools for settings with no D-Bus interface.** The author chose dark mode
+  through `plasma-apply-lookandfeel` (ships with Plasma, nothing to install); night light's
+  configuration goes through `kwriteconfig6` the same way. No other external program.
+- **D18. The night light button really turns night light on**, even when it was never set up
+  (constant 4500 K until switched off, then the earlier settings come back).
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -310,7 +315,7 @@ locality). P1 already takes the parts dictation needs.
 
 ## 3b. Tools page additions (D15)
 
-- [ ] T1. Quick toggles: dark mode, lock screen, screens off, night light, eject removable
+- [ ] T1. Quick toggles (plan: `2026-12-05-tools-and-campfire.md`): dark mode, lock screen, screens off, night light, eject removable
       disks; each a KDE D-Bus call, a row of icon buttons on the Tools page.
 - [ ] T2. Transcribe a file: drop or pick a video or audio file, get plain text or `.srt`/`.vtt`
       with timestamps from the same Whisper engine; decoder chosen within D4 when it is built.
@@ -382,6 +387,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: D17 (Plasma's own tools for dark mode and night light) and D18 (night light
+  really on); plan `2026-12-05-tools-and-campfire.md` for P4b.4 and T1-T3.
 - 2026-12-05 evening: the author wants the pill's flame to be the logo's campfire in the current
   theme's colours (P4b.4).
 - 2026-12-05 evening: status table added at the top; Next version section from a look at Handy.
