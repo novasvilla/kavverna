@@ -826,6 +826,8 @@ name = "dictation"
 version = "0.6.0"
 dependencies = [
  "hound",
+ "libspa",
+ "pipewire",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",

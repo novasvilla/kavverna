@@ -2,6 +2,7 @@
 
 pub mod agreement;
 mod engine;
+mod microphone;
 pub mod punctuation;
 mod recognizer;
 mod session;
@@ -10,6 +11,7 @@ pub mod vocabulary;
 mod whisper;
 
 pub use engine::Engine;
+pub use microphone::Microphone;
 pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};
 pub use source::{AudioSource, WavSource};
