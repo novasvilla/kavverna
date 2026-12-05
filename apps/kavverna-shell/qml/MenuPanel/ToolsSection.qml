@@ -79,13 +79,6 @@ ColumnLayout {
                 }
             }
 
-            Toggle {
-                theme: section.theme
-                text: "Nudge the pointer"
-                enabled: section.hub.jiggle_available
-                on: section.hub.mouse_jiggle
-                onSwitched: (wanted) => section.hub.choose_mouse_jiggle(wanted)
-            }
         }
 
         Label {

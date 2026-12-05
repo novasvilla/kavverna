@@ -576,7 +576,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
-            visible: page.shows("clipboard-history")
+            visible: page.shows("clipboard-history") && page.clipboard.enabled
             title: "Also save copied images and files"
             detail: "Images join the history, and files are remembered by where they are."
             on: page.clipboard.images_and_files
@@ -585,7 +585,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
-            visible: page.shows("clipboard-history")
+            visible: page.shows("clipboard-history") && page.clipboard.enabled
             title: "Skip text that looks sensitive"
             detail: "Leaves out short strings with no spaces that read like passwords, tokens or keys. Anything an application marks as a secret is never read at all."
             on: page.clipboard.skip_sensitive
@@ -594,7 +594,7 @@ ColumnLayout {
 
         ChoiceRow {
             theme: page.theme
-            visible: page.shows("clipboard-history")
+            visible: page.shows("clipboard-history") && page.clipboard.enabled
             title: "Keep at most"
             detail: "Entries, newest first. Pinned entries do not count toward this."
             current: page.clipboard.limit
@@ -612,7 +612,7 @@ ColumnLayout {
         // delete history.
         ChoiceRow {
             theme: page.theme
-            visible: page.shows("clipboard-history")
+            visible: page.shows("clipboard-history") && page.clipboard.enabled
             title: "Keep entries for"
             detail: "Older entries are deleted. Pinned entries are kept however old they are."
             current: page.clipboard.keep_days
@@ -962,6 +962,9 @@ ColumnLayout {
         /// list is rebuilt in the new order.
         property string moved: ""
         property int movedWay: 0
+        readonly property bool anyOn: page.switchedOn("system-monitor")
+                                      || page.switchedOn("network-monitor")
+                                      || page.switchedOn("agent-usage")
 
         function move(card, way) {
             const order = page.hub.monitoring_order
@@ -973,6 +976,7 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
+            visible: monitoringOrder.anyOn
             text: "Top to bottom. Cards can also be dragged by their heading on the page, "
                   + "or moved with Alt and the arrow keys."
             font.pixelSize: page.theme.textBody
@@ -988,9 +992,11 @@ ColumnLayout {
 
                 required property int index
                 required property string modelData
-                readonly property bool present: page.shows(page.hub.monitoring_needs[orderRow.index] ?? "")
+                readonly property string need: page.hub.monitoring_needs[orderRow.index] ?? ""
+                readonly property bool present: page.switchedOn(orderRow.need)
 
                 Layout.fillWidth: true
+                visible: monitoringOrder.anyOn
                 spacing: page.theme.gapTight
 
                 Component.onCompleted: {
@@ -1013,7 +1019,7 @@ ColumnLayout {
 
                 Label {
                     visible: !orderRow.present
-                    text: "removed"
+                    text: page.shows(orderRow.need) ? "off" : "removed"
                     font.pixelSize: page.theme.textSmall
                     color: page.theme.mutedText
                 }
@@ -1043,6 +1049,7 @@ ColumnLayout {
         PillButton {
             theme: page.theme
             Layout.fillWidth: true
+            visible: monitoringOrder.anyOn
             text: "Reset order"
             onClicked: page.hub.reset_monitoring_order()
         }
@@ -1063,6 +1070,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
+            visible: page.switchedOn("keep-awake")
             title: "Let displays sleep"
             detail: "Blocks automatic suspend only, so screens still turn off and a deliberate suspend still works."
             on: page.hub.allow_display_sleep
@@ -1071,6 +1079,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
+            visible: page.switchedOn("keep-awake")
             title: "Middle click toggles"
             detail: "Middle click the tray icon to switch keep awake on and off. The right button belongs to the menu."
             on: page.hub.middle_click_toggle
@@ -1079,6 +1088,7 @@ ColumnLayout {
 
         ChoiceRow {
             theme: page.theme
+            visible: page.switchedOn("keep-awake")
             title: "Default duration"
             detail: "What the switch and the tray menu start when they are not told how long for."
             current: page.hub.default_minutes
@@ -1104,8 +1114,18 @@ ColumnLayout {
         onToggled: page.openSection = open ? "" : "TOOLS"
         visible: page.shows("mouse-jiggle")
 
+        SettingRow {
+            theme: page.theme
+            title: "Mouse jiggle"
+            detail: page.hub.jiggle_available ? "" : "Needs KWin fake input"
+            enabled: page.hub.jiggle_available
+            on: page.hub.mouse_jiggle
+            onToggled: (value) => page.hub.choose_mouse_jiggle(value)
+        }
+
         ChoiceRow {
             theme: page.theme
+            visible: page.hub.mouse_jiggle
             title: "Nudge no sooner than"
             current: page.hub.jiggle_shortest
             choices: [
@@ -1120,6 +1140,7 @@ ColumnLayout {
 
         ChoiceRow {
             theme: page.theme
+            visible: page.hub.mouse_jiggle
             title: "And no later than"
             detail: "The wait is drawn afresh between the two, so it does not look like a timer."
             current: page.hub.jiggle_longest
@@ -1135,6 +1156,7 @@ ColumnLayout {
 
         ChoiceRow {
             theme: page.theme
+            visible: page.hub.mouse_jiggle
             title: "What a nudge does"
             current: page.hub.jiggle_activity
             choices: [
@@ -1149,7 +1171,7 @@ ColumnLayout {
             theme: page.theme
             title: "Which key"
             detail: "For the watchers that count keys rather than pointer movement."
-            visible: page.hub.jiggle_activity !== 0
+            visible: page.hub.mouse_jiggle && page.hub.jiggle_activity !== 0
             current: page.hub.jiggle_keystroke
             choices: [
                 { label: "Shift", value: 0 },

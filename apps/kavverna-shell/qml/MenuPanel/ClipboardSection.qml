@@ -25,7 +25,6 @@ ColumnLayout {
     /// text cursor and Return breaks a line.
     property Item editor: null
     readonly property bool listShown: page.shows("clipboard-history")
-                                      && page.clipboard.enabled
     readonly property int lineHeight: smallText.height
 
     signal picked()
@@ -307,25 +306,17 @@ ColumnLayout {
     SectionLabel {
         theme: page.theme
         text: "CLIPBOARD"
-        visible: page.shows("clipboard-history")
+        visible: page.listShown || cleanNotice.visible
     }
 
+    // Clean URL works with the history off, so its notice keeps the card when the rest hides.
     Card {
         theme: page.theme
-        visible: page.shows("clipboard-history")
+        visible: page.listShown || cleanNotice.visible
         spacing: page.theme.gap
 
-        SettingRow {
-            theme: page.theme
-            title: "Save clipboard history"
-            detail: page.clipboard.enabled
-                    ? "Everything stays on this machine and can be cleared at any time."
-                    : "History is off, so nothing you copy is kept. Turn it on to start saving."
-            on: page.clipboard.enabled
-            onToggled: (value) => page.clipboard.enable(value)
-        }
-
         Label {
+            id: cleanNotice
             Layout.fillWidth: true
             visible: page.shows("clean-url") && page.clipboard.clean_notice.length > 0
             text: page.clipboard.clean_notice
@@ -337,7 +328,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             spacing: page.theme.gapSnug
-            visible: page.clipboard.enabled
+            visible: page.listShown
 
             TextField {
                 id: search

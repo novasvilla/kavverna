@@ -67,16 +67,23 @@ Window {
         return at >= 0 && features.installed[at] && features.switched_on[at]
     }
 
-    /// The utilities whose switch lives in Settings alone. The rest keep theirs on their page.
+    /// The utilities whose switch `features` writes. The history and the jiggle are written
+    /// through their own views, which hold the live answer.
     readonly property var switchedInSettings: [
         "volume-mixer", "output-switcher", "microphone-tools", "system-monitor",
         "network-monitor", "agent-usage", "keep-awake", "clipboard-auto-clear",
         "clipboard-transform"
     ]
 
-    /// Whether a utility has a place on its page: one switched off in Settings goes the way a
-    /// removed one does.
+    /// Whether a utility has a place on its page. Every switch lives in Settings, and one
+    /// switched off there goes from its page the way a removed one does.
     function onPage(id) {
+        if (id === "clipboard-history") {
+            return root.shows(id) && clipboard.enabled
+        }
+        if (id === "mouse-jiggle") {
+            return root.shows(id) && hub.mouse_jiggle
+        }
         return root.switchedInSettings.includes(id) ? root.switchedOn(id) : root.shows(id)
     }
 
@@ -249,6 +256,7 @@ Window {
 
     KavvernaPanel {
         id: hub
+        onMouse_jiggleChanged: root.landOnSomethingVisible()
         Component.onCompleted: {
             root.reportScreens()
             report_screen(Screen.desktopAvailableWidth, Screen.desktopAvailableHeight)
@@ -319,6 +327,7 @@ Window {
     ClipboardView {
         id: clipboard
         Component.onCompleted: attach()
+        onEnabledChanged: root.landOnSomethingVisible()
     }
 
     FeaturesView {
@@ -776,7 +785,7 @@ Window {
 
                 ToolsSection {
                     theme: theme
-                    shows: root.shows
+                    shows: root.onPage
                     hub: hub
                     dictation: dictation
                     visible: !hub.showing_settings && root.page === root.toolsPage

@@ -69,8 +69,9 @@ A feature's enable key is named once, in the catalogue, and `settings.rs` reads 
 Writing it out a second time is how the switch and the thing it switches drift apart. Its
 default lives there too, as `switched_on_by_default`, pinned by a test so a release never
 switches off what somebody had running. `settings::switched_on` is installed and switched on
-together. Settings shows one switch per utility in its own section; on the panel, a switched-off
-utility hides the way a removed one does.
+together. Settings shows one switch per utility in its own section, and the panel shows none:
+a switched-off utility hides from its page the way a removed one does. Dictation is the one
+exception, its card still carrying its own switch.
 
 There was a `feature-runtime` crate with a reconciling registry, taken from the reference
 application. Nothing ever used it, so it is gone; the two-layer model it carried now lives in
