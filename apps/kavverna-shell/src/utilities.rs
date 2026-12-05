@@ -52,6 +52,12 @@ pub fn publish_on_open() {
     agent_usage_state::wake();
 }
 
+fn spawn_named(name: &str, run: impl FnOnce() + Send + 'static) {
+    if let Err(err) = std::thread::Builder::new().name(name.to_owned()).spawn(run) {
+        tracing::error!(%err, thread = name, "no thread to run on");
+    }
+}
+
 /// Starts every utility; a removed one never starts. The clipboard, dictation and the shelf start
 /// once when installed and follow their own settings. The rest follow their switch on a thread of
 /// their own, so a utility that takes a while to stop holds up nobody but that thread.
@@ -67,10 +73,10 @@ pub fn serve(bus: tokio::runtime::Handle) {
         Feature::ClipboardTransform,
     ];
     if settings::any_installed(&clipboard) {
-        std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
+        spawn_named("kavverna-clip", || clipboard_state::run(clipboard_view::publish));
     }
     if settings::is_installed(Feature::Dictation) {
-        std::thread::spawn(|| dictation_state::run(dictation_view::publish));
+        spawn_named("kavverna-voice", || dictation_state::run(dictation_view::publish));
     }
     if settings::is_installed(Feature::Shelf) {
         shelf_state::prepare();
