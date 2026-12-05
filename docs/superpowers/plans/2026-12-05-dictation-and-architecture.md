@@ -345,7 +345,7 @@ locality). P1 already takes the parts dictation needs.
       disks; each a KDE D-Bus call, a row of icon buttons on the Tools page.
 - [ ] T2. Transcribe a file: drop or pick a video or audio file, get plain text or `.srt`/`.vtt`
       with timestamps from the same Whisper engine; decoder chosen within D4 when it is built.
-- [ ] T3. Shortcut guide: `Meta+K` opens a centred overlay (layer surface, keyboard focus on
+- [x] T3. Shortcut guide: `Meta+K` opens a centred overlay (layer surface, keyboard focus on
       demand, Esc closes) listing every global shortcut KGlobalAccel knows, grouped by component,
       with search; styled like the dictation pill and the panel.
 

@@ -12,9 +12,9 @@ Section {
     required property var switchedOn
 
     title: "TOOLS"
-    detail: "Quick toggles and the mouse jiggle"
+    detail: "Quick toggles, the shortcut guide, the mouse jiggle"
     spacing: section.theme.pad
-    visible: ["quick-toggles", "mouse-jiggle"].some((id) => section.shows(id))
+    visible: ["quick-toggles", "shortcut-guide", "mouse-jiggle"].some((id) => section.shows(id))
 
     UtilitySwitch {
         theme: section.theme
@@ -22,6 +22,14 @@ Section {
         shows: section.shows
         switchedOn: section.switchedOn
         feature: "quick-toggles"
+    }
+
+    UtilitySwitch {
+        theme: section.theme
+        features: section.features
+        shows: section.shows
+        switchedOn: section.switchedOn
+        feature: "shortcut-guide"
     }
 
     SettingRow {

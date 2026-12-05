@@ -47,6 +47,7 @@ mod tests {
                 "clipboard_view.rs",
                 "dictation_view.rs",
                 "features_view.rs",
+                "guide_view.rs",
                 "mixer_view.rs",
                 "panel.rs",
                 "process_view.rs",

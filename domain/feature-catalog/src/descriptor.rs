@@ -227,6 +227,16 @@ impl Feature {
                 enable_keys: &["quick-toggles.enabled"],
                 switched_on_by_default: true,
             },
+            Self::ShortcutGuide => Descriptor {
+                title: "Shortcut guide",
+                summary: "Every global shortcut on one screen, opened with Meta+K.",
+                group: Group::Tools,
+                icon: "input-keyboard",
+                energy: EnergyProfile::Idle,
+                readiness: Readiness::Built,
+                enable_keys: &["shortcut-guide.enabled"],
+                switched_on_by_default: true,
+            },
             Self::FanControl => Descriptor {
                 title: "Fan control",
                 summary: "Manual speeds and temperature curves with live RPM.",

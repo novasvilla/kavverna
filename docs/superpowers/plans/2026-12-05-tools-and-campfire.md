@@ -140,11 +140,11 @@ use"):**
   a click outside closes. Reads the list fresh on every open. Styled like the panel (Theme,
   Card), wide enough for three columns on a 1440p screen.
 
-- [ ] **Step 1:** Tests: `describe` table (modifiers order, letters, function keys, media
+- [x] **Step 1:** Tests: `describe` table (modifiers order, letters, function keys, media
       keys); grouping and filtering of a sample `allShortcutInfos` answer.
-- [ ] **Step 2:** Implement; build; open it in a separate D-Bus session against the real
+- [x] **Step 2:** Implement; build; open it in a separate D-Bus session against the real
       KGlobalAccel read-only and screenshot it for the author.
-- [ ] **Step 3:** Commit: "Show every global shortcut with Meta+K".
+- [x] **Step 3:** Commit: "Show every global shortcut with Meta+K".
 
 ### Task 4: Transcribe a file (T2)
 

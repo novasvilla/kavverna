@@ -22,6 +22,8 @@ mod dictation_delivery;
 mod dictation_state;
 mod dictation_view;
 mod features_view;
+mod guide_state;
+mod guide_view;
 mod jiggle_state;
 mod launch_at_login;
 mod mixer_state;

@@ -161,6 +161,8 @@ QtObject {
     /// The same flame's light where it falls across the dictation pill, faint enough that the
     /// words over it keep their contrast.
     readonly property color firelight: Qt.alpha(fireEdge, dark ? 0.20 : 0.16)
+    /// Dims the desktop behind a centred overlay.
+    readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.32)
     /// The dictation pill floats over somebody else's window: the panel's own ground, a shade
     /// deeper in the dark so it reads as a cave mouth against any window.
     readonly property color pillGround: dark ? Qt.darker(surface, 1.3) : surface

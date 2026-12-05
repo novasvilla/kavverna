@@ -1,7 +1,7 @@
 //! What a global shortcut or a tray item can ask for, and whether it can be asked right now.
 
 use crate::dictation_state::{self, Command};
-use crate::{awake_state, mixer_state, panel, settings, shelf_view, updates_state};
+use crate::{awake_state, guide_view, mixer_state, panel, settings, shelf_view, updates_state};
 use feature_catalog::Feature;
 use kde_bridge::shortcuts::{ALT, CONTROL, META, Shortcut};
 use preferences::Preferences;
@@ -15,9 +15,10 @@ pub enum Action {
     NextOutput,
     ShowShelf,
     Dictate,
+    ShowShortcutGuide,
 }
 
-pub const ACTIONS: [Action; 7] = [
+pub const ACTIONS: [Action; 8] = [
     Action::ShowPanel,
     Action::ShowClipboard,
     Action::ToggleAwake,
@@ -25,6 +26,7 @@ pub const ACTIONS: [Action; 7] = [
     Action::NextOutput,
     Action::ShowShelf,
     Action::Dictate,
+    Action::ShowShortcutGuide,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,7 @@ impl Action {
             Self::NextOutput => "next-output",
             Self::ShowShelf => "show-shelf",
             Self::Dictate => "dictate",
+            Self::ShowShortcutGuide => "shortcut-guide",
         }
     }
 
@@ -57,6 +60,7 @@ impl Action {
             Self::NextOutput => Some(Feature::OutputSwitcher),
             Self::ShowShelf => Some(Feature::Shelf),
             Self::Dictate => Some(Feature::Dictation),
+            Self::ShowShortcutGuide => Some(Feature::ShortcutGuide),
         }
     }
 
@@ -69,12 +73,13 @@ impl Action {
             Self::NextOutput => "Next sound output",
             Self::ShowShelf => "Show the shelf",
             Self::Dictate => "Dictate",
+            Self::ShowShortcutGuide => "Show every global shortcut",
         }
     }
 
-    /// Ctrl+Alt and a letter for all but dictation, rather than the reference app's four-key
-    /// combinations: it is the shape a Linux user already reaches for, and Plasma leaves that row
-    /// free. Only a default, so a key somebody rebinds in System Settings is kept.
+    /// Ctrl+Alt and a letter for all but dictation and the guide, rather than the reference app's
+    /// four-key combinations: it is the shape a Linux user already reaches for, and Plasma leaves
+    /// that row free. Only a default, so a key somebody rebinds in System Settings is kept.
     pub const fn default_keys(self) -> i32 {
         match self {
             Self::ShowPanel => CONTROL | ALT | b'K' as i32,
@@ -88,6 +93,8 @@ impl Action {
             // A Meta chord never reaches a terminal as Escape, so it cannot interrupt a coding
             // agent there when Kavverna is closed.
             Self::Dictate => META | b'H' as i32,
+            // Free in a stock Plasma, where the Meta row is otherwise mostly taken.
+            Self::ShowShortcutGuide => META | b'K' as i32,
         }
     }
 
@@ -141,6 +148,7 @@ impl Action {
             Self::Dictate => {
                 dictation_state::send(Command::KeyPressed);
             }
+            Self::ShowShortcutGuide => guide_view::toggle(),
         }
     }
 
@@ -209,6 +217,7 @@ mod tests {
                 "next-output",
                 "show-shelf",
                 "dictate",
+                "shortcut-guide",
             ]
         );
     }

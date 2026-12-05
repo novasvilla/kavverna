@@ -9,6 +9,7 @@ import "Shared"
 import "Settings"
 import "Shelf"
 import "Dictation"
+import "Guide"
 
 Window {
     id: root
@@ -72,7 +73,7 @@ Window {
     readonly property var switchedInSettings: [
         "volume-mixer", "output-switcher", "microphone-tools", "system-monitor",
         "network-monitor", "agent-usage", "keep-awake", "clipboard-auto-clear",
-        "clipboard-transform", "quick-toggles"
+        "clipboard-transform", "quick-toggles", "shortcut-guide"
     ]
 
     /// Whether a utility has a place on its page. Every switch lives in Settings, and one
@@ -347,6 +348,17 @@ Window {
     QuickTogglesView {
         id: quickToggles
         Component.onCompleted: attach()
+    }
+
+    GuideView {
+        id: guide
+        Component.onCompleted: attach()
+    }
+
+    ShortcutGuide {
+        theme: theme
+        guide: guide
+        allowed: root.onPage("shortcut-guide")
     }
 
     DictationPill {

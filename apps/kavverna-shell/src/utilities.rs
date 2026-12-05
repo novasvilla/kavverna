@@ -6,8 +6,8 @@ use crate::switch::Switch;
 use crate::vitals_state::Sampled;
 use crate::{
     agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
-    dictation_view, mixer_state, mixer_view, process_state, quick_toggles_state, settings,
-    shelf_state, shortcuts, tray, updates_state, vitals_state, vitals_view,
+    dictation_view, guide_state, mixer_state, mixer_view, process_state, quick_toggles_state,
+    settings, shelf_state, shortcuts, tray, updates_state, vitals_state, vitals_view,
 };
 use feature_catalog::Feature;
 use preferences::Preferences;
@@ -147,6 +147,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
     // Not gated on any one utility: showing the panel is a shortcut in its own right, and the
     // rest are filtered inside against what is installed.
     shortcuts::serve(bus.clone());
+    guide_state::serve(bus.clone());
 
     let clipboard = [
         Feature::ClipboardHistory,

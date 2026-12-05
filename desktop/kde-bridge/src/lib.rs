@@ -4,6 +4,7 @@
 pub mod desktop_settings;
 pub mod removable;
 pub mod session;
+pub mod shortcut_list;
 pub mod shortcuts;
 pub mod windows;
 
