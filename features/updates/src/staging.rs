@@ -17,9 +17,13 @@ struct Limits {
     deadline: Duration,
 }
 
-const SIGNATURE_LIMITS: Limits = Limits { max_bytes: 4 * 1024, deadline: Duration::from_secs(30) };
+pub const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
+pub const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
+
+const SIGNATURE_LIMITS: Limits =
+    Limits { max_bytes: MAX_SIGNATURE_BYTES, deadline: Duration::from_secs(30) };
 const PACKAGE_LIMITS: Limits =
-    Limits { max_bytes: 256 * 1024 * 1024, deadline: Duration::from_secs(15 * 60) };
+    Limits { max_bytes: MAX_PACKAGE_BYTES, deadline: Duration::from_secs(15 * 60) };
 
 /// Both packages verified on disk: the new one to install and the running one to go back to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,6 +230,37 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
+}
+
+/// The signature staged beside a package.
+pub fn signature_of(package: &Path) -> PathBuf {
+    let mut name = package.as_os_str().to_owned();
+    name.push(".minisig");
+    PathBuf::from(name)
+}
+
+/// What an earlier check left staged, verified again with no request, so an offer survives a
+/// restart. The newest staged version that is newer than `current` and passes `wanted`.
+pub fn staged_in(
+    cache: &Path,
+    current: Version,
+    public_key: &str,
+    wanted: impl Fn(Version) -> bool,
+) -> Option<Staged> {
+    let key = public_key_from(public_key).ok()?;
+    let updates = cache.join("updates");
+    let package_of = |version: Version| updates.join(version.to_string()).join(PACKAGE);
+    let verified = |version: Version| {
+        let package = package_of(version);
+        check(&key, &package, &signature_of(&package), version).is_ok().then_some(package)
+    };
+    let newest = fs::read_dir(&updates)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str().and_then(Version::parse))
+        .filter(|version| *version > current && wanted(*version))
+        .max()?;
+    Some(Staged { version: newest, package: verified(newest)?, previous: verified(current)? })
 }
 
 /// Only the running and the newest version are ever needed again.
@@ -704,5 +739,48 @@ mod tests {
             verify(&staged.package, &signature, version("0.7.0"), &Signer::new().public_key()),
             Err(UpdateError::BadSignature(_))
         ));
+    }
+
+    #[test]
+    fn what_was_staged_is_offered_again_without_a_request() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let key = signer.public_key();
+        let staged = signed_releases(&signer).stage(cache.path(), "0.6.0", "0.7.0", &key).unwrap();
+
+        assert_eq!(staged_in(cache.path(), version("0.6.0"), &key, |_| true), Some(staged));
+        assert_eq!(
+            signature_of(&staged_package(&cache)),
+            staged_package(&cache).with_extension("zst.minisig")
+        );
+    }
+
+    fn staged_package(cache: &tempfile::TempDir) -> PathBuf {
+        cache.path().join("updates/0.7.0").join(PACKAGE)
+    }
+
+    #[test]
+    fn nothing_staged_is_offered_when_it_no_longer_verifies_or_is_unwanted() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let key = signer.public_key();
+        signed_releases(&signer).stage(cache.path(), "0.6.0", "0.7.0", &key).unwrap();
+
+        assert_eq!(
+            staged_in(cache.path(), version("0.6.0"), &key, |v| v != version("0.7.0")),
+            None
+        );
+        assert_eq!(staged_in(cache.path(), version("0.7.0"), &key, |_| true), None);
+        assert_eq!(
+            staged_in(cache.path(), version("0.6.0"), &Signer::new().public_key(), |_| true),
+            None
+        );
+
+        fs::write(staged_package(&cache), b"swapped").unwrap();
+        assert_eq!(staged_in(cache.path(), version("0.6.0"), &key, |_| true), None);
+        assert_eq!(
+            staged_in(tempfile::tempdir().unwrap().path(), version("0.6.0"), &key, |_| true),
+            None
+        );
     }
 }
