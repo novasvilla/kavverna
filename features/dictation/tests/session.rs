@@ -1,0 +1,188 @@
+use dictation::{
+    AudioSource, Config, Dictation, DictationError, Progress, Recognizer, Segment, Vocabulary,
+};
+use std::collections::VecDeque;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const RATE: usize = 16_000;
+
+fn tone(seconds: f32) -> Vec<f32> {
+    (0..(seconds * RATE as f32) as usize)
+        .map(|i| 0.3 * (i as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin())
+        .collect()
+}
+
+/// Hands over one chunk per drain, as fast as the session asks, so no test waits on real time.
+struct Chunks(VecDeque<Vec<f32>>);
+
+impl AudioSource for Chunks {
+    fn drain(&mut self, into: &mut Vec<f32>) -> Result<(), DictationError> {
+        if let Some(chunk) = self.0.pop_front() {
+            into.extend(chunk);
+        }
+        Ok(())
+    }
+
+    fn level(&self) -> f32 {
+        0.5
+    }
+}
+
+fn chunks(parts: Vec<Vec<f32>>) -> Box<dyn AudioSource> {
+    Box::new(Chunks(parts.into()))
+}
+
+#[derive(Clone, Default)]
+struct Calls(Arc<Mutex<Vec<(usize, String)>>>);
+
+impl Calls {
+    fn lengths(&self) -> Vec<usize> {
+        self.0.lock().unwrap().iter().map(|(length, _)| *length).collect()
+    }
+
+    fn prompts(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().map(|(_, prompt)| prompt.clone()).collect()
+    }
+}
+
+/// Answers call `n` with `script[n]`, and with a text no other pass repeats once the script runs out.
+struct Scripted {
+    script: Vec<Vec<Segment>>,
+    calls: Calls,
+}
+
+impl Recognizer for Scripted {
+    fn transcribe(&mut self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, DictationError> {
+        let mut calls = self.calls.0.lock().unwrap();
+        calls.push((audio.len(), prompt.to_owned()));
+        let n = calls.len() - 1;
+        Ok(self
+            .script
+            .get(n)
+            .cloned()
+            .unwrap_or_else(|| vec![segment(&format!("pass {n}"), 0, 1000)]))
+    }
+}
+
+fn scripted(script: Vec<Vec<Segment>>) -> (Box<dyn Recognizer>, Calls) {
+    let calls = Calls::default();
+    (Box::new(Scripted { script, calls: calls.clone() }), calls)
+}
+
+fn segment(text: &str, start_ms: u64, end_ms: u64) -> Segment {
+    Segment {
+        text: text.into(),
+        start: Duration::from_millis(start_ms),
+        end: Duration::from_millis(end_ms),
+    }
+}
+
+fn config(live_every: Duration) -> Config {
+    Config {
+        language: "es".into(),
+        vocabulary: Vocabulary::default(),
+        live_every,
+        live_window: Duration::from_secs(25),
+    }
+}
+
+const NEVER: Duration = Duration::from_secs(3600);
+
+fn start(
+    config: Config,
+    source: Box<dyn AudioSource>,
+    recognizer: Box<dyn Recognizer>,
+) -> (Dictation, Receiver<Progress>) {
+    let (sender, progress) = mpsc::channel();
+    let dictation = Dictation::start(config, source, recognizer, move |p| {
+        let _ = sender.send(p);
+    })
+    .unwrap();
+    (dictation, progress)
+}
+
+fn wait_for(progress: &Receiver<Progress>, mut done: impl FnMut(&Progress) -> bool) -> Progress {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let p = progress.recv_timeout(left).expect("the awaited progress never came");
+        if done(&p) {
+            return p;
+        }
+    }
+}
+
+#[test]
+fn live_passes_settle_what_two_passes_agree_on() {
+    let (recognizer, _) = scripted(vec![
+        vec![segment(" hola a todos", 0, 1000), segment(" esto", 1000, 3000)],
+        vec![segment(" hola a todos", 0, 1000), segment(" esto es una", 1000, 3000)],
+    ]);
+    let source = chunks(vec![tone(5.0), tone(0.5)]);
+    let (dictation, progress) = start(config(Duration::ZERO), source, recognizer);
+
+    let p = wait_for(&progress, |p| !p.settled.is_empty());
+    assert_eq!(p.settled, "hola a todos");
+    assert_eq!(p.tentative, "esto es una");
+    dictation.cancel();
+}
+
+#[test]
+fn the_live_window_stays_bounded() {
+    let (recognizer, calls) = scripted(vec![]);
+    let source = chunks((0..60).map(|_| tone(1.0)).collect());
+    let (dictation, progress) = start(config(Duration::ZERO), source, recognizer);
+
+    wait_for(&progress, |_| calls.lengths().len() >= 60);
+    dictation.cancel();
+
+    let lengths = calls.lengths();
+    assert_eq!(lengths.len(), 60);
+    assert_eq!(lengths.iter().max(), Some(&400_000));
+}
+
+#[test]
+fn silence_and_short_audio_skip_the_recognizer() {
+    let (recognizer, calls) = scripted(vec![]);
+    let (dictation, _progress) = start(config(Duration::ZERO), chunks(vec![tone(0.2)]), recognizer);
+    assert_eq!(dictation.finish().unwrap(), "");
+    assert!(calls.lengths().is_empty());
+
+    let (recognizer, calls) = scripted(vec![]);
+    let zeros = chunks(vec![vec![0.0; 3 * RATE]]);
+    let (dictation, progress) = start(config(Duration::ZERO), zeros, recognizer);
+    wait_for(&progress, |p| p.silent);
+    assert_eq!(dictation.finish().unwrap(), "");
+    assert!(calls.lengths().is_empty());
+}
+
+#[test]
+fn finish_decodes_everything_once_and_shapes_it() {
+    let (recognizer, calls) = scripted(vec![vec![
+        segment(" sobre caverna, coma,", 0, 2000),
+        segment(" y pywire. Punto.", 2000, 4000),
+    ]]);
+    let vocabulary = Vocabulary {
+        words: vec!["Kavverna".into(), "PipeWire".into()],
+        replacements: vec![
+            ("caverna".into(), "Kavverna".into()),
+            ("pywire".into(), "PipeWire".into()),
+        ],
+    };
+    let config = Config { vocabulary, ..config(NEVER) };
+    let (dictation, _progress) = start(config, chunks(vec![tone(4.0)]), recognizer);
+
+    assert_eq!(dictation.finish().unwrap(), "sobre Kavverna, y PipeWire.");
+    assert_eq!(calls.lengths(), vec![4 * RATE]);
+    assert_eq!(calls.prompts(), vec!["Kavverna, PipeWire.".to_owned()]);
+}
+
+#[test]
+fn cancel_returns_without_a_final_pass() {
+    let (recognizer, calls) = scripted(vec![]);
+    let (dictation, _progress) = start(config(NEVER), chunks(vec![tone(4.0)]), recognizer);
+    dictation.cancel();
+    assert!(calls.lengths().is_empty());
+}
