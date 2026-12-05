@@ -33,6 +33,9 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   `docs/PRIVACY.md` say so in the same change that adds the code.
 - **D6. Self-update with fallback.** If a new version crashes, Kavverna goes back to the
   previous one by itself.
+- **D10. Self-update is optional and off by default.** Kavverna never contacts GitHub until the
+  user switches updates on in settings. With it off, the only network use left is a model
+  download the user starts.
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
   elsewhere.
 - **D8. A recommended model per machine**, from the card found and the dictation language.
@@ -214,7 +217,7 @@ Own design pass first (C12 is provisional), then:
 
 - [ ] U1. Signed release artefacts in CI. Signing key stored in the vault, with a printed
       recovery copy.
-- [ ] U2. Update check against GitHub releases, a setting to turn it off.
+- [ ] U2. Update check against GitHub releases, behind a setting that is off by default (D10).
 - [ ] U3. Staged install into user space, launcher picks the newest healthy version.
 - [ ] U4. Health mark and automatic rollback after two failed starts; the bad version is never
       offered again.
@@ -257,6 +260,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: the author made self-update opt-in, off by default (D10).
 - 2026-12-05: P0.5 and P0.6 done. Shift+Insert works everywhere tested, and refocusing the
   starting window works, so C4 now pastes where dictation started.
 - 2026-12-05: the author set three pieces of work (dictation, self-update, architecture).
