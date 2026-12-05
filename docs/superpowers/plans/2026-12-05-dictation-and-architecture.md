@@ -368,6 +368,16 @@ author's machine:
 
 Pushing to `main`, tagging and publishing are asked for at that moment, never assumed.
 
+- [ ] R6. After `v0.7.1`, everything new is told everywhere (asked by the author):
+      - GitHub: README, `docs/` (PRIVACY, TROUBLESHOOTING, clipboard and a dictation page),
+        CHANGELOG for 0.7.0 and 0.7.1, with fresh screenshots of the panel, the pill (campfire in
+        each theme), Settings sections, quick toggles, the `Meta+K` guide and file transcription.
+      - The website (`docs/index.html`, GitHub Pages) with the same features and screenshots.
+      - A LinkedIn post in English with photos, in a desktop folder like the one for 0.6.0
+        (`~/Escritorio/Kavverna 0.7 LinkedIn/` with `post.txt`, `links.txt`, `photos/`), for the
+        author to publish himself. Always in English.
+      Screenshots are taken with the author's real setup, nothing private on screen.
+
 ## Next version (after 0.7)
 
 Taken from a look at Handy, another open-source dictation app, and redone Kavverna's way
@@ -431,6 +441,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: R6, documentation, website and a LinkedIn post folder after `v0.7.1`.
 - 2026-12-05 evening: the author is happy with turbo; engines beyond Whisper wait for a later
   version. A6 joins `v0.7.0` after the tools.
 - 2026-12-05 evening: P3.5, `turbo-q5` recommended for 2-4 GiB cards.
