@@ -315,7 +315,8 @@ Usage: kavverna-shell [OPTION]
                   As root, through pkexec: verify a staged update and the running version's
                   package with the built-in key, keep the latter in /var/cache/kavverna/rollback
                   and install the former with pacman. Exit 0 installed, 2 usage, 3 not root,
-                  4 not verified, 5 pacman failed, 6 could not copy
+                  4 not verified, 5 pacman failed, 6 could not copy, 7 not newer than
+                  the version pacman has installed, or that version is not the previous one
   --claude-statusline
                   Claude Code's status line command: keeps the allowance from the status
                   line input on stdin for the AI agents page, prints a short status line

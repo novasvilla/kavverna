@@ -1,7 +1,7 @@
 //! What a global shortcut or a tray item can ask for, and whether it can be asked right now.
 
 use crate::dictation_state::{self, Command};
-use crate::{awake_state, mixer_state, panel, settings, shelf_view};
+use crate::{awake_state, mixer_state, panel, settings, shelf_view, updates_state};
 use feature_catalog::Feature;
 use kde_bridge::shortcuts::{ALT, CONTROL, META, Shortcut};
 use preferences::Preferences;
@@ -134,6 +134,10 @@ impl Action {
                 mixer_state::cycle_output();
             }
             Self::ShowShelf => shelf_view::toggle(),
+            // A dictation begun while an update installs would be cut short when it starts.
+            Self::Dictate if updates_state::applying() => {
+                tracing::info!("dictation held back while an update applies");
+            }
             Self::Dictate => {
                 dictation_state::send(Command::KeyPressed);
             }

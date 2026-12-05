@@ -43,8 +43,26 @@ trait KGlobalAccel {
     fn do_register(&self, action_id: &[&str]) -> zbus::Result<()>;
     #[zbus(name = "setShortcut")]
     fn set_shortcut(&self, action_id: &[&str], keys: &[i32], flags: u32) -> zbus::Result<Vec<i32>>;
+    #[zbus(name = "setInactive")]
+    fn set_inactive(&self, action_id: &[&str]) -> zbus::Result<()>;
     #[zbus(name = "getComponent")]
     fn get_component(&self, unique_name: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+}
+
+/// Marks every shortcut as no longer served by this process, while keeping the keys somebody
+/// chose: `unRegister` would forget them, and whoever registers next makes them active again.
+pub async fn set_inactive(
+    component: &str,
+    friendly: &str,
+    shortcuts: &[Shortcut],
+) -> Result<(), ShortcutError> {
+    let connection = zbus::Connection::session().await?;
+    let accel =
+        KGlobalAccelProxy::new(&connection).await.map_err(|_| ShortcutError::Unavailable)?;
+    for shortcut in shortcuts {
+        accel.set_inactive(&[component, shortcut.action, friendly, shortcut.friendly]).await?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

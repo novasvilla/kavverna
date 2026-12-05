@@ -19,6 +19,7 @@ pub mod qobject {
         #[qproperty(QString, ready)]
         #[qproperty(bool, busy)]
         #[qproperty(QString, result)]
+        #[qproperty(bool, rollback_failed)]
         type UpdatesView = super::UpdatesViewRust;
     }
 
@@ -33,6 +34,8 @@ pub mod qobject {
         fn check_now(self: Pin<&mut UpdatesView>);
         #[qinvokable]
         fn restart_to_update(self: Pin<&mut UpdatesView>);
+        #[qinvokable]
+        fn retry_rollback(self: Pin<&mut UpdatesView>);
     }
 }
 
@@ -48,6 +51,7 @@ pub struct UpdatesViewRust {
     ready: QString,
     busy: bool,
     result: QString,
+    rollback_failed: bool,
 }
 
 impl qobject::UpdatesView {
@@ -78,11 +82,16 @@ impl qobject::UpdatesView {
         updates_state::restart_to_update();
     }
 
+    fn retry_rollback(self: Pin<&mut Self>) {
+        updates_state::retry_rollback();
+    }
+
     fn apply(mut self: Pin<&mut Self>, snapshot: updates_state::Snapshot) {
         let ready = snapshot.ready.map(|version| version.to_string()).unwrap_or_default();
         self.as_mut().set_ready(QString::from(&ready));
         self.as_mut().set_busy(snapshot.busy);
         self.as_mut().set_result(QString::from(&snapshot.result));
+        self.as_mut().set_rollback_failed(snapshot.rollback_failed);
     }
 }
 

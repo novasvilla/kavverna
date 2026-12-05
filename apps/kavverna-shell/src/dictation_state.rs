@@ -1,5 +1,6 @@
 use crate::dictation_delivery::{Delivered, Delivery};
 use crate::settings;
+use crate::utilities::{self, Part};
 use dictation::{
     AdoptError, CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
     MODEL_SOURCE, Microphone, Model, ModelStore, Progress, Recognizer, VAD, VAD_SOURCE, Vocabulary,
@@ -278,7 +279,7 @@ pub fn run(on_change: impl Fn()) {
         let generation = settings::generation();
         if seen != Some(generation) {
             seen = Some(generation);
-            wanted = settings::read(enabled_in);
+            wanted = settings::read(enabled_in) && !utilities::standing_aside();
         }
         match (wanted, on.is_some()) {
             (true, false) => {
@@ -292,6 +293,9 @@ pub fn run(on_change: impl Fn()) {
                 tracing::info!("dictation stopped");
             }
             _ => {}
+        }
+        if on.is_none() && utilities::standing_aside() {
+            utilities::report_stopped(Part::Dictation);
         }
 
         let event = match events.recv_timeout(TICK) {

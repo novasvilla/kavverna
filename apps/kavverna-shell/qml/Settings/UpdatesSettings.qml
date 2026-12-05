@@ -52,9 +52,18 @@ Section {
         PillButton {
             theme: section.theme
             visible: section.updates.enabled && section.updates.ready.length === 0
+                     && !section.updates.rollback_failed
             enabled: !section.updates.busy
             text: "Check now"
             onClicked: section.updates.check_now()
+        }
+
+        PillButton {
+            theme: section.theme
+            visible: section.updates.rollback_failed
+            enabled: !section.updates.busy
+            text: "Try again"
+            onClicked: section.updates.retry_rollback()
         }
 
         PillButton {

@@ -1,4 +1,5 @@
 use crate::settings;
+use crate::utilities::{self, Part};
 use clipboard_history::{
     Command, Commands, Entry, History, Kind, Settings, Snapshot, Summary, Window,
 };
@@ -302,7 +303,7 @@ pub fn run(on_change: impl Fn()) {
         let moved = seen != Some(generation);
         if moved {
             seen = Some(generation);
-            wants = settings::read(wanted_in);
+            wants = settings::read(wanted_in) && !utilities::standing_aside();
         }
 
         match (wants, running.is_some()) {
@@ -328,6 +329,10 @@ pub fn run(on_change: impl Fn()) {
                 tracing::info!("the clipboard history stopped watching");
             }
             _ => {}
+        }
+
+        if running.is_none() && utilities::standing_aside() {
+            utilities::report_stopped(Part::Clipboard);
         }
 
         let Some((history, snapshots)) = running.as_ref() else {

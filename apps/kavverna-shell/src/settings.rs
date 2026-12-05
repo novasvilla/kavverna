@@ -309,6 +309,12 @@ fn changed() {
     CHANGED.notify_all();
 }
 
+/// Wakes everything that follows the settings without writing anything, for a change that
+/// lives outside the file: standing aside for a new version.
+pub fn nudge() {
+    changed();
+}
+
 /// Blocks until a write has moved the settings past `seen`, and answers where they are now.
 pub fn wait_for_change(seen: u64) -> u64 {
     let mut held = CHANGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

@@ -11,6 +11,9 @@ use crate::{
 };
 use feature_catalog::Feature;
 use preferences::Preferences;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wants {
@@ -47,6 +50,74 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
     }
 }
 
+/// While a new version is being started and watched, this process runs nothing but the update
+/// itself: two clipboard watchers or two dictations would act on the same desktop at once.
+static ASIDE: AtomicBool = AtomicBool::new(false);
+/// Which parts `serve` started, and which have stopped since standing aside, by `Part` bit.
+static STARTED: AtomicU8 = AtomicU8::new(0);
+static STOPPED: Mutex<u8> = Mutex::new(0);
+static STOPPED_CHANGED: Condvar = Condvar::new();
+const STAND_ASIDE_WAIT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Switched = 1,
+    Clipboard = 2,
+    Dictation = 4,
+}
+
+pub fn standing_aside() -> bool {
+    ASIDE.load(Ordering::SeqCst)
+}
+
+/// What the switch thread follows while standing aside: every utility off, only the update
+/// left running.
+pub fn aside(wants: Wants) -> Wants {
+    Wants {
+        sound: false,
+        sampled: None,
+        folds: false,
+        agents: false,
+        awake: None,
+        session_watch: false,
+        updates: wants.updates,
+    }
+}
+
+pub fn all_stopped(started: u8, stopped: u8) -> bool {
+    started & !stopped == 0
+}
+
+/// Called by each part once it holds nothing, while standing aside.
+pub fn report_stopped(part: Part) {
+    let mut stopped = STOPPED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *stopped & part as u8 == 0 {
+        *stopped |= part as u8;
+        STOPPED_CHANGED.notify_all();
+    }
+}
+
+/// Stops every utility and the global shortcuts in this process only, writing no setting.
+/// False when something had not stopped within the wait.
+pub fn stand_aside() -> bool {
+    *STOPPED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = 0;
+    ASIDE.store(true, Ordering::SeqCst);
+    settings::nudge();
+    shortcuts::stand_down();
+    let started = STARTED.load(Ordering::SeqCst);
+    let stopped = STOPPED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (stopped, _) = STOPPED_CHANGED
+        .wait_timeout_while(stopped, STAND_ASIDE_WAIT, |stopped| !all_stopped(started, *stopped))
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    all_stopped(started, *stopped)
+}
+
+pub fn come_back() {
+    ASIDE.store(false, Ordering::SeqCst);
+    settings::nudge();
+    shortcuts::resume();
+}
+
 /// What the utilities held back while the panel was hidden, pushed in as it shows.
 pub fn publish_on_open() {
     mixer_view::publish();
@@ -75,10 +146,13 @@ pub fn serve(bus: tokio::runtime::Handle) {
         Feature::CleanUrl,
         Feature::ClipboardTransform,
     ];
+    STARTED.fetch_or(Part::Switched as u8, Ordering::SeqCst);
     if settings::any_installed(&clipboard) {
+        STARTED.fetch_or(Part::Clipboard as u8, Ordering::SeqCst);
         spawn_named("kavverna-clip", || clipboard_state::run(clipboard_view::publish));
     }
     if settings::is_installed(Feature::Dictation) {
+        STARTED.fetch_or(Part::Dictation as u8, Ordering::SeqCst);
         spawn_named("kavverna-voice", || dictation_state::run(dictation_view::publish));
     }
     if settings::is_installed(Feature::Shelf) {
@@ -100,6 +174,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
             // Read and released before following, since a utility that stops or starts may
             // read the settings itself.
             let wants = settings::read(wants_in);
+            let wants = if standing_aside() { aside(wants) } else { wants };
             vitals.follow(wants.sampled);
             folds.follow(wants.folds.then_some(()));
             agents.follow(wants.agents.then_some(()));
@@ -108,6 +183,9 @@ pub fn serve(bus: tokio::runtime::Handle) {
             updates.follow(updates_state::runs(wants.updates, pacman_install).then_some(()));
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
+            if standing_aside() {
+                report_stopped(Part::Switched);
+            }
             // The tray keeps its menu until told, and offers only what is ready.
             let offers =
                 settings::read(|prefs| ACTIONS.map(|action| action.availability_in(prefs)));
@@ -207,6 +285,39 @@ mod tests {
 
         prefs.set_bool(settings::UPDATES_ENABLED, true);
         assert!(wants_in(&prefs).updates);
+    }
+
+    #[test]
+    fn standing_aside_stops_every_utility_but_the_update() {
+        let mut prefs = blank();
+        prefs.set_bool(settings::UPDATES_ENABLED, true);
+        prefs.set_bool(Feature::MouseJiggle.describe().enable_keys[0], true);
+        let wants = wants_in(&prefs);
+        assert!(wants.sound && wants.folds && wants.agents && wants.awake.is_some());
+
+        let aside = aside(wants);
+        assert_eq!(
+            aside,
+            Wants {
+                sound: false,
+                sampled: None,
+                folds: false,
+                agents: false,
+                awake: None,
+                session_watch: false,
+                updates: true,
+            }
+        );
+    }
+
+    #[test]
+    fn standing_aside_waits_for_every_part_that_was_started() {
+        let started = Part::Switched as u8 | Part::Clipboard as u8;
+        assert!(!all_stopped(started, 0));
+        assert!(!all_stopped(started, Part::Switched as u8));
+        assert!(all_stopped(started, started));
+        assert!(all_stopped(started, started | Part::Dictation as u8));
+        assert!(all_stopped(0, 0));
     }
 
     #[test]

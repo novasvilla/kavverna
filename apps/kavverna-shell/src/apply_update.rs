@@ -20,6 +20,7 @@ use updates::staging::{self, MAX_PACKAGE_BYTES, MAX_SIGNATURE_BYTES};
 pub const FLAG: &str = "--apply-update";
 pub const PUBLIC_KEY: &str = include_str!("../../../packaging/kavverna.pub");
 pub const WORK_ROOT: &str = "/var/cache";
+pub const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
 const PACMAN: &str = "/usr/bin/pacman";
 const PACKAGE_NAME: &str = "kavverna-x86_64.pkg.tar.zst";
 const ARGUMENTS: &str =
@@ -35,6 +36,9 @@ pub enum Applied {
     Unverified = 4,
     PacmanFailed = 5,
     Disk = 6,
+    /// Not newer than the version pacman has installed, or that version is not the one the
+    /// running process says it is.
+    Mismatch = 7,
 }
 
 impl Applied {
@@ -46,6 +50,7 @@ impl Applied {
             Self::Unverified,
             Self::PacmanFailed,
             Self::Disk,
+            Self::Mismatch,
         ]
         .into_iter()
         .find(|applied| *applied as i32 == code)
@@ -57,16 +62,24 @@ pub fn from_arguments(arguments: &[String]) -> Option<Applied> {
     (arguments.get(1).map(String::as_str) == Some(FLAG)).then(|| {
         // SAFETY: geteuid has no preconditions and cannot fail.
         let euid = unsafe { libc::geteuid() };
-        apply(&arguments[2..], euid, Path::new(WORK_ROOT), PUBLIC_KEY, &mut |package| {
+        let roots = Roots { work: Path::new(WORK_ROOT), pacman_local: Path::new(PACMAN_LOCAL) };
+        apply(&arguments[2..], euid, roots, PUBLIC_KEY, &mut |package| {
             Command::new(PACMAN).args(["-U", "--noconfirm"]).arg(package).status()
         })
     })
 }
 
+/// The system directories, as parameters so tests can stand in for them.
+#[derive(Clone, Copy)]
+pub struct Roots<'a> {
+    pub work: &'a Path,
+    pub pacman_local: &'a Path,
+}
+
 pub fn apply(
     arguments: &[String],
     euid: u32,
-    work_root: &Path,
+    roots: Roots,
     public_key: &str,
     pacman: &mut dyn FnMut(&Path) -> io::Result<std::process::ExitStatus>,
 ) -> Applied {
@@ -85,6 +98,15 @@ pub fn apply(
         eprintln!("{FLAG} installs a package and runs only as root, through pkexec");
         return Applied::NotRoot;
     }
+    let installed = installed_version_in(roots.pacman_local);
+    if version <= previous_version || installed != Some(previous_version) {
+        eprintln!(
+            "refused: {version} over {previous_version}, while pacman has {}",
+            installed.map_or_else(|| "no kavverna package".to_owned(), |v| v.to_string())
+        );
+        return Applied::Mismatch;
+    }
+    let work_root = roots.work;
     let work = match Work::create(work_root) {
         Ok(work) => work,
         Err(err) => {
@@ -128,6 +150,30 @@ pub fn apply(
             Applied::PacmanFailed
         }
     }
+}
+
+/// The version pacman's local database records for exactly the package `kavverna`, read from
+/// its `desc` rather than guessed from a directory name another package could share a prefix
+/// with. An epoch and the package release are dropped.
+pub fn installed_version_in(pacman_local: &Path) -> Option<Version> {
+    fs::read_dir(pacman_local).ok()?.flatten().find_map(|entry| {
+        if !entry.file_name().to_string_lossy().starts_with("kavverna-") {
+            return None;
+        }
+        let desc = fs::read_to_string(entry.path().join("desc")).ok()?;
+        if field(&desc, "%NAME%")? != "kavverna" {
+            return None;
+        }
+        let full = field(&desc, "%VERSION%")?;
+        let without_epoch = full.rsplit_once(':').map_or(full, |(_, rest)| rest);
+        Version::parse(without_epoch.rsplit_once('-')?.0)
+    })
+}
+
+fn field<'a>(desc: &'a str, name: &str) -> Option<&'a str> {
+    let mut lines = desc.lines();
+    lines.by_ref().find(|line| *line == name)?;
+    lines.next()
 }
 
 /// Where the verified package of the version being replaced waits, root-owned, so going back
@@ -216,6 +262,7 @@ mod tests {
     struct Release {
         dir: tempfile::TempDir,
         work_root: tempfile::TempDir,
+        pacman_local: tempfile::TempDir,
         keys: KeyPair,
         new: Signed,
         old: Signed,
@@ -243,10 +290,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let new = staged(dir.path(), &keys, "0.8.0", b"new package");
         let old = staged(dir.path(), &keys, "0.7.0", b"old package");
-        Release { dir, work_root: tempfile::tempdir().unwrap(), keys, new, old }
+        let pacman_local = tempfile::tempdir().unwrap();
+        record(pacman_local.path(), "kavverna-0.7.0-1", "kavverna", "0.7.0-1");
+        Release { dir, work_root: tempfile::tempdir().unwrap(), pacman_local, keys, new, old }
     }
 
     impl Release {
+        fn roots(&self) -> Roots<'_> {
+            Roots { work: self.work_root.path(), pacman_local: self.pacman_local.path() }
+        }
+
         fn key(&self) -> String {
             self.keys.pk.to_base64()
         }
@@ -291,7 +344,14 @@ mod tests {
 
     fn run(release: &Release, arguments: &[String], euid: u32, pacman: &mut Pacman) -> Applied {
         let key = release.key();
-        apply(arguments, euid, release.work_root.path(), &key, &mut |p| pacman.run(p))
+        apply(arguments, euid, release.roots(), &key, &mut |p| pacman.run(p))
+    }
+
+    fn record(local: &Path, folder: &str, name: &str, version: &str) {
+        let dir = local.join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        let desc = format!("%NAME%\n{name}\n\n%VERSION%\n{version}\n\n%BASE%\n{name}\n");
+        fs::write(dir.join("desc"), desc).unwrap();
     }
 
     #[test]
@@ -356,6 +416,7 @@ mod tests {
     #[test]
     fn a_previous_package_signed_for_another_version_means_no_update() {
         let release = release();
+        record(release.pacman_local.path(), "kavverna-0.7.0-1", "kavverna", "0.7.1-1");
         let mut pacman = Pacman::default();
 
         let applied = run(&release, &release.arguments("0.8.0", "0.7.1"), 0, &mut pacman);
@@ -438,13 +499,10 @@ mod tests {
         let other = KeyPair::generate_unencrypted_keypair().unwrap().pk.to_base64();
         let mut pacman = Pacman::default();
 
-        let applied = apply(
-            &release.arguments("0.8.0", "0.7.0"),
-            0,
-            release.work_root.path(),
-            &other,
-            &mut |p| pacman.run(p),
-        );
+        let applied =
+            apply(&release.arguments("0.8.0", "0.7.0"), 0, release.roots(), &other, &mut |p| {
+                pacman.run(p)
+            });
         assert_eq!(applied, Applied::Unverified);
         assert!(pacman.installed.is_empty());
     }
@@ -472,6 +530,33 @@ mod tests {
         assert_eq!(applied, Applied::PacmanFailed);
         assert_eq!(pacman.installed.len(), 1);
         assert!(release.no_work_left());
+    }
+
+    #[test]
+    fn only_a_newer_version_over_what_pacman_has_installed_is_applied() {
+        let release = release();
+        let mut pacman = Pacman::default();
+
+        for (version, previous) in [("0.7.0", "0.7.0"), ("0.6.0", "0.7.0"), ("0.9.0", "0.8.0")] {
+            let applied = run(&release, &release.arguments(version, previous), 0, &mut pacman);
+            assert_eq!(applied, Applied::Mismatch, "{version} over {previous}");
+        }
+        assert!(pacman.installed.is_empty());
+        assert!(fs::read_dir(release.work_root.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn the_installed_version_is_read_for_exactly_the_kavverna_package() {
+        let local = tempfile::tempdir().unwrap();
+        assert_eq!(installed_version_in(local.path()), None);
+
+        record(local.path(), "kavverna-git-0.9.0-1", "kavverna-git", "0.9.0-1");
+        record(local.path(), "kavverna-extras-1.0.0-1", "kavverna-extras", "1.0.0-1");
+        assert_eq!(installed_version_in(local.path()), None);
+
+        record(local.path(), "kavverna-1:0.7.2-3", "kavverna", "1:0.7.2-3");
+        assert_eq!(installed_version_in(local.path()), Version::parse("0.7.2"));
+        assert_eq!(installed_version_in(&local.path().join("missing")), None);
     }
 
     #[test]

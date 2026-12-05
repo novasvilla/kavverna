@@ -19,16 +19,16 @@ use updates::{Outcome, Staged, UpdateError, UpdateRecord, Version, Watch, releas
 use crate::apply_update::{self, Applied};
 use crate::dictation_state::{self, Phase};
 use crate::switch::Running;
-use crate::{features_view, panel, remote, settings, tray, updates_view};
+use crate::{features_view, panel, remote, settings, tray, updates_view, utilities};
 
 const REPOSITORY: &str = "https://github.com/novasvilla/kavverna";
 pub const INSTALLED_BINARY: &str = "/usr/bin/kavverna-shell";
-const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const PACMAN: &str = "/usr/bin/pacman";
 /// How often the loop wakes to ask whether a check is due; `due` keeps it to once a day.
 const RECHECK: Duration = Duration::from_secs(60 * 60);
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
+const LEAVE_WAIT: Duration = Duration::from_secs(30);
 /// pkexec's own answers, from its manual.
 const PROMPT_DISMISSED: i32 = 126;
 const NOT_AUTHORISED: i32 = 127;
@@ -39,6 +39,8 @@ pub struct Snapshot {
     pub ready: Option<Version>,
     pub busy: bool,
     pub result: String,
+    /// Going back failed and the kept package can be tried again.
+    pub rollback_failed: bool,
 }
 
 #[derive(Default)]
@@ -47,8 +49,16 @@ struct Wake {
     stop: bool,
 }
 
-static SNAPSHOT: Mutex<Snapshot> =
-    Mutex::new(Snapshot { ready: None, busy: false, result: String::new() });
+static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
+    ready: None,
+    busy: false,
+    result: String::new(),
+    rollback_failed: false,
+});
+/// Installed by an attempt that then could not make way for it.
+static INSTALLED: Mutex<Option<Version>> = Mutex::new(None);
+/// The version whose rollback failed, kept for "Try again".
+static ROLLBACK_PENDING: Mutex<Option<Version>> = Mutex::new(None);
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 static ANNOUNCED: Mutex<Option<Version>> = Mutex::new(None);
 static WAKE: Mutex<Wake> = Mutex::new(Wake { check_now: false, stop: false });
@@ -68,7 +78,10 @@ pub fn current() -> Version {
 /// Read once at start: after an update the running binary reads as deleted.
 pub fn is_pacman_install() -> bool {
     *PACMAN_INSTALL.get_or_init(|| {
-        pacman_install_in(std::env::current_exe().ok().as_deref(), Path::new(PACMAN_LOCAL))
+        pacman_install_in(
+            std::env::current_exe().ok().as_deref(),
+            Path::new(apply_update::PACMAN_LOCAL),
+        )
     })
 }
 
@@ -76,11 +89,7 @@ pub fn is_pacman_install() -> bool {
 /// with pacman's record of the package offers updates.
 pub fn pacman_install_in(exe: Option<&Path>, pacman_local: &Path) -> bool {
     exe == Some(Path::new(INSTALLED_BINARY))
-        && fs::read_dir(pacman_local).is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|entry| entry.file_name().to_string_lossy().starts_with("kavverna-"))
-        })
+        && apply_update::installed_version_in(pacman_local).is_some()
 }
 
 pub fn switched_on_in(prefs: &Preferences) -> bool {
@@ -329,6 +338,10 @@ pub fn dictating(phase: Phase) -> bool {
     matches!(phase, Phase::Loading | Phase::Listening | Phase::Thinking)
 }
 
+pub fn applying() -> bool {
+    APPLYING.load(Ordering::SeqCst)
+}
+
 /// From the Updates section or the tray. Returns at once; the password prompt and the watch run
 /// on a thread of their own.
 pub fn restart_to_update() {
@@ -342,13 +355,32 @@ pub fn restart_to_update() {
     if APPLYING.swap(true, Ordering::SeqCst) {
         return;
     }
+    let installed = *held(&INSTALLED) == Some(staged.version);
     change(|snapshot| {
         snapshot.busy = true;
         snapshot.result = format!("Installing {}", staged.version);
     });
+    run_applying(move || apply(&mut Installed::default(), &staged, current(), installed));
+}
+
+/// From "Try again" after going back failed: the kept package, once more.
+pub fn retry_rollback() {
+    let Some(version) = *held(&ROLLBACK_PENDING) else {
+        return;
+    };
+    if APPLYING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    change(|snapshot| {
+        snapshot.busy = true;
+        snapshot.result = format!("Going back to {}", current());
+    });
+    run_applying(move || roll_back_again(&mut Installed::default(), version, current()));
+}
+
+fn run_applying(work: impl FnOnce() -> Ended + Send + 'static) {
     let spawned = std::thread::Builder::new().name("kavverna-apply".into()).spawn(move || {
-        let ended = apply(&mut Installed::default(), &staged, current());
-        conclude(ended);
+        conclude(work());
         APPLYING.store(false, Ordering::SeqCst);
     });
     if let Err(err) = spawned {
@@ -362,27 +394,35 @@ fn conclude(ended: Ended) {
     match ended {
         Ended::Healthy(version) => {
             tracing::info!(%version, "the new version is running, leaving it the session");
-            std::process::exit(0);
+            leave();
         }
         Ended::RolledBack(version) => {
             *held(&STAGED) = None;
+            *held(&ROLLBACK_PENDING) = None;
             let err = restart_installed();
             tracing::error!(%err, "rolled back but could not restart");
             remote::take_back_name();
-            tray::show();
+            Installed::default().come_back();
             change(|snapshot| {
                 snapshot.ready = None;
+                snapshot.rollback_failed = false;
                 snapshot.busy = false;
                 snapshot.result = format!("{version} failed to start and was rolled back");
             });
         }
         Ended::RollbackFailed(version, why) => {
             *held(&STAGED) = None;
+            *held(&ROLLBACK_PENDING) = Some(version);
             change(|snapshot| {
                 snapshot.ready = None;
+                snapshot.rollback_failed = true;
                 snapshot.busy = false;
                 snapshot.result = format!("{version} failed to start; going back failed: {why}");
             });
+        }
+        Ended::Postponed(version, why) => {
+            *held(&INSTALLED) = Some(version);
+            say(why);
         }
         Ended::Cancelled => say("Update cancelled"),
         Ended::NotAuthorised => say("Not authorised, or pkexec could not run Kavverna"),
@@ -398,6 +438,17 @@ fn conclude(ended: Ended) {
     }
 }
 
+/// Everything that needed releasing already was when this process stepped aside: the bus name,
+/// the tray, the shortcuts and every utility. Qt's teardown on a side thread is what is skipped.
+fn leave() -> ! {
+    let deadline = Instant::now() + LEAVE_WAIT;
+    while dictating(dictation_state::get().phase) && Instant::now() < deadline {
+        std::thread::sleep(BETWEEN_LOOKS);
+    }
+    // SAFETY: _exit ends the process at once and touches no Rust state.
+    unsafe { libc::_exit(0) }
+}
+
 /// Everything applying does to the system, so the decisions can be tested without root, a
 /// password prompt or a second process.
 pub trait System {
@@ -405,8 +456,9 @@ pub trait System {
     fn install(&mut self, staged: &Staged, current: Version) -> io::Result<i32>;
     /// pkexec's exit code for `rollback_command`.
     fn roll_back(&mut self, current: Version) -> io::Result<i32>;
-    /// Hides this process's tray icon and panel, so the new version's are the only ones.
-    fn step_aside(&mut self);
+    /// Stops this process's utilities, shortcuts, tray icon and panel, so the new version is
+    /// the only one acting on the desktop. Refused while a dictation runs.
+    fn step_aside(&mut self) -> Result<(), String>;
     fn come_back(&mut self);
     fn hand_over_name(&mut self) -> bool;
     fn take_back_name(&mut self);
@@ -426,27 +478,44 @@ pub enum Ended {
     Healthy(Version),
     /// The new version failed and the previous package is back; this process restarts.
     RolledBack(Version),
-    /// The new version failed and going back did not work; this process stays.
+    /// The new version failed and going back did not work; this process stays and offers to
+    /// try again.
     RollbackFailed(Version, String),
+    /// Installed, but this process could not make way for it; the offer stays and starts it
+    /// without installing again.
+    Postponed(Version, String),
     Cancelled,
     NotAuthorised,
     Refused(String),
 }
 
-pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> Ended {
+/// `installed` skips pkexec when an earlier attempt installed the package and was postponed.
+pub fn apply(
+    system: &mut impl System,
+    staged: &Staged,
+    current: Version,
+    installed: bool,
+) -> Ended {
     let version = staged.version;
-    match system.install(staged, current) {
-        Ok(0) => {}
-        Ok(PROMPT_DISMISSED) => return Ended::Cancelled,
-        Ok(NOT_AUTHORISED) => return Ended::NotAuthorised,
-        Ok(code) => return Ended::Refused(refusal(code)),
-        Err(err) => return Ended::Refused(format!("pkexec could not run: {err}")),
+    if !installed {
+        match system.install(staged, current) {
+            Ok(0) => {}
+            Ok(PROMPT_DISMISSED) => return Ended::Cancelled,
+            Ok(NOT_AUTHORISED) => return Ended::NotAuthorised,
+            Ok(code) => return Ended::Refused(refusal(code)),
+            Err(err) => return Ended::Refused(format!("pkexec could not run: {err}")),
+        }
     }
 
     system.forget_healthy(version);
-    system.step_aside();
+    if let Err(why) = system.step_aside() {
+        system.come_back();
+        return Ended::Postponed(version, why);
+    }
+    // A new version that found the name taken would exit at once and read as broken.
     if !system.hand_over_name() {
-        tracing::warn!("the shell's name could not be handed over");
+        system.come_back();
+        return Ended::Postponed(version, "Could not hand over to the new version".into());
     }
     let mut watch = Watch::new(system.now());
     let outcome = match system.start_installed() {
@@ -479,8 +548,13 @@ pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> End
     if let Err(err) = system.mark_bad(version) {
         tracing::error!(%err, %version, "could not record the failed version");
     }
+    roll_back_again(system, version, current)
+}
+
+/// Going back to the kept package. On failure this process takes its place back and stays.
+pub fn roll_back_again(system: &mut impl System, failed: Version, current: Version) -> Ended {
     let why = match system.roll_back(current) {
-        Ok(0) => return Ended::RolledBack(version),
+        Ok(0) => return Ended::RolledBack(failed),
         Ok(PROMPT_DISMISSED) => "the password prompt was dismissed".to_owned(),
         Ok(NOT_AUTHORISED) => "not authorised, or pacman could not run".to_owned(),
         Ok(code) => format!("pacman stopped with code {code}"),
@@ -488,7 +562,7 @@ pub fn apply(system: &mut impl System, staged: &Staged, current: Version) -> End
     };
     system.take_back_name();
     system.come_back();
-    Ended::RollbackFailed(version, why)
+    Ended::RollbackFailed(failed, why)
 }
 
 /// The running binary installs: it verifies both packages as root and keeps the previous one
@@ -528,6 +602,9 @@ fn refusal(code: i32) -> String {
         Some(Applied::Unverified) => "The staged package failed verification".into(),
         Some(Applied::PacmanFailed) => "pacman could not install it".into(),
         Some(Applied::Disk) => "The staged package could not be copied".into(),
+        Some(Applied::Mismatch) => {
+            "The installed version is not the one running; restart Kavverna".into()
+        }
         _ => format!("The update stopped with code {code}"),
     }
 }
@@ -585,12 +662,21 @@ impl System for Installed {
         elevated(&rollback_command(current))
     }
 
-    fn step_aside(&mut self) {
+    fn step_aside(&mut self) -> Result<(), String> {
+        if dictating(dictation_state::get().phase) {
+            return Err("Finish dictating, then restart to update".into());
+        }
         panel::close();
         tray::hide();
+        if utilities::stand_aside() {
+            Ok(())
+        } else {
+            Err("Kavverna could not stop its utilities; try again".into())
+        }
     }
 
     fn come_back(&mut self) {
+        utilities::come_back();
         tray::show();
     }
 
@@ -685,6 +771,8 @@ mod tests {
         started: Instant,
         steps: Vec<String>,
         bad: Vec<Version>,
+        refuse_aside: Option<String>,
+        name_free: bool,
     }
 
     impl Fake {
@@ -697,6 +785,8 @@ mod tests {
                 started: clock,
                 steps: Vec::new(),
                 bad: Vec::new(),
+                refuse_aside: None,
+                name_free: true,
             }
         }
 
@@ -714,15 +804,16 @@ mod tests {
             self.steps.push(format!("roll back to {current}"));
             Ok(self.elevations.pop().expect("an elevation nobody scripted"))
         }
-        fn step_aside(&mut self) {
+        fn step_aside(&mut self) -> Result<(), String> {
             self.steps.push("step aside".into());
+            self.refuse_aside.clone().map_or(Ok(()), Err)
         }
         fn come_back(&mut self) {
             self.steps.push("come back".into());
         }
         fn hand_over_name(&mut self) -> bool {
             self.steps.push("hand over name".into());
-            true
+            self.name_free
         }
         fn take_back_name(&mut self) {
             self.steps.push("take back name".into());
@@ -761,7 +852,7 @@ mod tests {
     }
 
     fn applied(fake: &mut Fake) -> Ended {
-        apply(fake, &staged(), version("0.7.0"))
+        apply(fake, &staged(), version("0.7.0"), false)
     }
 
     const NEW: &str = "install 0.8.0 over 0.7.0";
@@ -853,6 +944,60 @@ mod tests {
     }
 
     #[test]
+    fn a_dictation_that_started_during_the_prompt_postpones_and_keeps_everything() {
+        let mut fake = Fake::new(&[0], Behaves::ReportsAfter(0));
+        fake.refuse_aside = Some("Finish dictating, then restart to update".into());
+
+        let ended = applied(&mut fake);
+
+        assert_eq!(
+            ended,
+            Ended::Postponed(version("0.8.0"), "Finish dictating, then restart to update".into())
+        );
+        assert_eq!(fake.steps, [NEW, "forget healthy 0.8.0", "step aside", "come back"]);
+        assert!(fake.bad.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_handed_over_starts_nothing_and_marks_nothing_bad() {
+        let mut fake = Fake::new(&[0], Behaves::ReportsAfter(0));
+        fake.name_free = false;
+
+        let ended = applied(&mut fake);
+
+        assert!(matches!(ended, Ended::Postponed(v, _) if v == version("0.8.0")));
+        assert!(!fake.steps.contains(&"start".to_owned()), "{:?}", fake.steps);
+        assert_eq!(fake.steps.last().map(String::as_str), Some("come back"));
+        assert!(fake.bad.is_empty());
+    }
+
+    #[test]
+    fn a_postponed_update_starts_without_installing_again() {
+        let mut fake = Fake::new(&[], Behaves::ReportsAfter(1));
+        let ended = apply(&mut fake, &staged(), version("0.7.0"), true);
+
+        assert_eq!(ended, Ended::Healthy(version("0.8.0")));
+        assert!(!fake.steps.iter().any(|step| step.starts_with("install")), "{:?}", fake.steps);
+    }
+
+    #[test]
+    fn going_back_can_be_tried_again_with_the_kept_package() {
+        let mut fake = Fake::new(&[126], Behaves::StaysSilent);
+        assert!(matches!(
+            roll_back_again(&mut fake, version("0.8.0"), version("0.7.0")),
+            Ended::RollbackFailed(..)
+        ));
+        assert_eq!(fake.steps, [PREVIOUS, "take back name", "come back"]);
+
+        let mut fake = Fake::new(&[0], Behaves::StaysSilent);
+        assert_eq!(
+            roll_back_again(&mut fake, version("0.8.0"), version("0.7.0")),
+            Ended::RolledBack(version("0.8.0"))
+        );
+        assert_eq!(fake.steps, [PREVIOUS]);
+    }
+
+    #[test]
     fn no_second_tray_icon_shows_while_the_new_version_is_watched() {
         for behaves in [Behaves::ReportsAfter(3), Behaves::DiesAfter(3), Behaves::StaysSilent] {
             let mut fake = Fake::new(&[0, 126], behaves);
@@ -939,7 +1084,14 @@ mod tests {
         let installed = Some(Path::new(INSTALLED_BINARY));
         assert!(!pacman_install_in(installed, local.path()));
 
-        fs::create_dir(local.path().join("kavverna-0.7.0-1")).unwrap();
+        let folder = local.path().join("kavverna-git-0.9.0-1");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("desc"), "%NAME%\nkavverna-git\n\n%VERSION%\n0.9.0-1\n").unwrap();
+        assert!(!pacman_install_in(installed, local.path()), "another package sharing the prefix");
+
+        let folder = local.path().join("kavverna-0.7.0-1");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("desc"), "%NAME%\nkavverna\n\n%VERSION%\n0.7.0-1\n").unwrap();
         assert!(pacman_install_in(installed, local.path()));
         assert!(!pacman_install_in(
             Some(Path::new("/home/someone/.local/bin/kavverna-shell")),
