@@ -68,6 +68,9 @@ pub const DICTATION_REPLACEMENTS: &str = "dictation.replacements";
 pub const DICTATION_CARD: &str = "dictation.card";
 /// Seconds without voice after which a hands-free dictation finishes by itself; 0 never.
 pub const DICTATION_SILENCE: &str = "dictation.silence";
+/// Catalogue ids deleted in Kavverna, never adopted again from another app's folder until
+/// downloaded on purpose.
+pub const DICTATION_MODELS_DECLINED: &str = "dictation.models_declined";
 /// Where the panel opens: 0 beside the tray icon, 1 where it was left, 2 the bottom right
 /// corner the panel has always used.
 pub const PLACEMENT: &str = "placement";

@@ -376,8 +376,6 @@ struct Models {
     shown_found: Vec<(String, u64, u64)>,
     /// Files that failed their check, never offered again while Kavverna runs.
     rejected: HashSet<PathBuf>,
-    /// Models deleted while Kavverna runs, which their copies elsewhere must not bring back.
-    deleted: HashSet<&'static str>,
 }
 
 impl Models {
@@ -390,6 +388,10 @@ impl Models {
             || (store.holds(model) && store.holds(&VAD))
         {
             return;
+        }
+        let was = declined();
+        if was.iter().any(|declined| declined == model.id) {
+            settings::put_texts(settings::DICTATION_MODELS_DECLINED, &without(was, model.id));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let held = Arc::new(AtomicU64::new(0));
@@ -425,13 +427,7 @@ impl Models {
         if self.fetch.is_some() || self.adoption.is_some() {
             return;
         }
-        let candidates: Vec<(&'static Model, PathBuf)> = store
-            .found_elsewhere(roots)
-            .into_iter()
-            .filter(|(model, path)| {
-                !self.rejected.contains(path) && !self.deleted.contains(model.id)
-            })
-            .collect();
+        let candidates = offered(store.found_elsewhere(roots), &declined(), &self.rejected);
         if candidates.is_empty() {
             return;
         }
@@ -465,7 +461,7 @@ impl Models {
     }
 
     /// Returns the deleted file, so a recognizer loaded from it can be let go.
-    fn delete(&mut self, id: &str, on_change: &dyn Fn()) -> Option<PathBuf> {
+    fn delete(&self, id: &str, on_change: &dyn Fn()) -> Option<PathBuf> {
         let (model, store) = (catalogued(id)?, ModelStore::local()?);
         // The download or adoption thread is still writing this model's partial file.
         if self.fetch.as_ref().is_some_and(|fetch| fetch.model.id == model.id)
@@ -482,7 +478,7 @@ impl Models {
         if in_use {
             settings::put_text(settings::DICTATION_MODEL, "");
         }
-        self.deleted.insert(model.id);
+        settings::put_texts(settings::DICTATION_MODELS_DECLINED, &with(declined(), model.id));
         tracing::info!(model = model.id, "deleted a speech model");
         on_change();
         Some(path)
@@ -582,6 +578,35 @@ impl Models {
         };
         publish_download(None, failed, on_change);
     }
+}
+
+fn declined() -> Vec<String> {
+    settings::texts_at(settings::DICTATION_MODELS_DECLINED).unwrap_or_default()
+}
+
+fn with(mut ids: Vec<String>, id: &str) -> Vec<String> {
+    if !ids.iter().any(|held| held == id) {
+        ids.push(id.to_owned());
+    }
+    ids
+}
+
+fn without(mut ids: Vec<String>, id: &str) -> Vec<String> {
+    ids.retain(|held| held != id);
+    ids
+}
+
+fn offered(
+    found: Vec<(&'static Model, PathBuf)>,
+    declined: &[String],
+    rejected: &HashSet<PathBuf>,
+) -> Vec<(&'static Model, PathBuf)> {
+    found
+        .into_iter()
+        .filter(|(model, path)| {
+            !rejected.contains(path) && !declined.iter().any(|id| id == model.id)
+        })
+        .collect()
 }
 
 /// Each model is placed from the first of its files that passes the check; the others are
@@ -1205,6 +1230,25 @@ mod tests {
         assert!(store.holds(model));
         assert_eq!(std::fs::read(&bad).unwrap(), other);
         assert!(lock_found(&found).is_empty());
+    }
+
+    #[test]
+    fn a_deleted_model_is_not_adopted_again_until_downloaded() {
+        let home = tempfile::tempdir().unwrap();
+        let store = ModelStore::at(home.path().join(".local/share/kavverna/models"));
+        let small = catalogued("small").unwrap();
+        let handy = home.path().join(".local/share/com.pais.handy/models/ggml-small.bin");
+        std::fs::create_dir_all(handy.parent().unwrap()).unwrap();
+        std::fs::File::create(&handy).unwrap().set_len(small.bytes).unwrap();
+        let roots = dictation::elsewhere_in(home.path());
+        let scan =
+            |declined: &[String]| offered(store.found_elsewhere(&roots), declined, &HashSet::new());
+
+        let deleted = with(Vec::new(), "small");
+        assert!(scan(&deleted).is_empty());
+
+        let downloaded = without(deleted, "small");
+        assert_eq!(scan(&downloaded), [(small, handy)]);
     }
 
     #[test]
