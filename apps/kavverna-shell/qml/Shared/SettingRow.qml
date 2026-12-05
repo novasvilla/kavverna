@@ -18,8 +18,11 @@ RowLayout {
         Layout.fillWidth: true
         spacing: 1
 
+        // Filling, or a row with no detail stays as narrow as its title and the switch sits
+        // beside the words instead of at the edge.
         Label {
             id: titleLabel
+            Layout.fillWidth: true
             font.pixelSize: row.theme.textStrong
             font.bold: true
             color: row.theme.primaryText

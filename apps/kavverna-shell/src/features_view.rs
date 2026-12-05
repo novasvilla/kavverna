@@ -8,7 +8,7 @@ use cxx_qt_lib::{QList, QString, QStringList};
 use feature_catalog::Feature;
 use strum::IntoEnumIterator;
 
-use crate::settings;
+use crate::{settings, tray};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -31,6 +31,7 @@ pub mod qobject {
         #[qproperty(QStringList, groups)]
         #[qproperty(QList_bool, installed)]
         #[qproperty(QList_bool, built)]
+        #[qproperty(QList_bool, switched_on)]
         #[qproperty(i32, installed_count)]
         #[qproperty(i32, built_count)]
         #[qproperty(bool, restart_required)]
@@ -44,6 +45,8 @@ pub mod qobject {
         fn attach(self: Pin<&mut FeaturesView>);
         #[qinvokable]
         fn choose_installed(self: Pin<&mut FeaturesView>, id: &QString, installed: bool);
+        #[qinvokable]
+        fn choose_switched_on(self: Pin<&mut FeaturesView>, id: &QString, on: bool);
     }
 }
 
@@ -63,6 +66,7 @@ pub struct FeaturesViewRust {
     groups: QStringList,
     installed: QList<bool>,
     built: QList<bool>,
+    switched_on: QList<bool>,
     installed_count: i32,
     built_count: i32,
     restart_required: bool,
@@ -95,7 +99,8 @@ impl qobject::FeaturesView {
             QStringList::default(),
             QStringList::default(),
         );
-        let (mut installed, mut built) = (QList::<bool>::default(), QList::<bool>::default());
+        let (mut installed, mut built, mut switched_on) =
+            (QList::<bool>::default(), QList::<bool>::default(), QList::<bool>::default());
 
         for feature in in_display_order() {
             let described = feature.describe();
@@ -106,6 +111,7 @@ impl qobject::FeaturesView {
             groups.append(QString::from(described.group.title()));
             installed.append(settings::is_installed(feature));
             built.append(feature.is_built());
+            switched_on.append(settings::switched_on(feature));
         }
 
         let live = installed.iter().filter(|on| **on).count();
@@ -118,6 +124,7 @@ impl qobject::FeaturesView {
         self.as_mut().set_groups(groups);
         self.as_mut().set_installed(installed);
         self.as_mut().set_built(built);
+        self.as_mut().set_switched_on(switched_on);
         self.as_mut().set_installed_count(live as i32);
         self.as_mut().set_built_count(total as i32);
         self.as_mut().set_settings_writable(settings::can_save());
@@ -154,6 +161,28 @@ impl qobject::FeaturesView {
                 "The selection was saved, but Kavverna could not restart.",
             ));
         }
+    }
+
+    /// Takes effect at once: the switch thread follows the write, so nothing restarts.
+    fn choose_switched_on(mut self: Pin<&mut Self>, id: &QString, on: bool) {
+        let wanted = id.to_string();
+        let Some(feature) = Feature::iter().find(|feature| feature.id() == wanted) else {
+            return;
+        };
+        if feature == Feature::Themes
+            || !settings::is_installed(feature)
+            || settings::switched_on(feature) == on
+        {
+            return;
+        }
+        let saved = settings::set_switched_on(feature, on);
+        self.as_mut().set_save_notice(QString::from(if saved {
+            ""
+        } else {
+            "The switch could not be saved."
+        }));
+        self.as_mut().refresh();
+        tray::refresh();
     }
 }
 

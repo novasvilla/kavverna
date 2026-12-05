@@ -61,8 +61,27 @@ Window {
         return at >= 0 && features.installed[at]
     }
 
+    /// Installed and its switch on, so a page can show a switched-off utility as just that.
+    function switchedOn(id) {
+        const at = features.ids.indexOf(id)
+        return at >= 0 && features.installed[at] && features.switched_on[at]
+    }
+
+    /// The utilities whose switch lives in Settings alone. The rest keep theirs on their page.
+    readonly property var switchedInSettings: [
+        "volume-mixer", "output-switcher", "microphone-tools", "system-monitor",
+        "network-monitor", "agent-usage", "keep-awake", "clipboard-auto-clear",
+        "clipboard-transform"
+    ]
+
+    /// Whether a utility has a place on its page: one switched off in Settings goes the way a
+    /// removed one does.
+    function onPage(id) {
+        return root.switchedInSettings.includes(id) ? root.switchedOn(id) : root.shows(id)
+    }
+
     function showsAny(ids) {
-        return ids.some(root.shows)
+        return ids.some(root.onPage)
     }
 
     /// What each page is there for. Stated once so the tab strip and the page itself cannot
@@ -306,6 +325,7 @@ Window {
         id: features
         Component.onCompleted: attach()
         onInstalledChanged: root.landOnSomethingVisible()
+        onSwitched_onChanged: root.landOnSomethingVisible()
     }
 
     ShelfView {
@@ -523,7 +543,7 @@ Window {
                     // reporting on a utility that is no longer there.
                     Rectangle {
                         Layout.alignment: Qt.AlignLeft
-                        visible: root.shows("keep-awake")
+                        visible: root.switchedOn("keep-awake")
                         implicitWidth: pill.implicitWidth + 18
                         implicitHeight: 21
                         radius: theme.radius
@@ -715,7 +735,7 @@ Window {
 
                 EnergySection {
                     theme: theme
-                    shows: root.shows
+                    shows: root.onPage
                     hub: hub
                     visible: !hub.showing_settings && root.page === root.energyPage
                              && root.pageShown(root.energyPage)
@@ -723,7 +743,7 @@ Window {
 
                 SoundSection {
                     theme: theme
-                    shows: root.shows
+                    shows: root.onPage
                     mixer: mixer
                     visible: !hub.showing_settings && root.page === root.soundPage
                              && root.pageShown(root.soundPage)
@@ -733,7 +753,7 @@ Window {
                     theme: theme
                     hub: hub
                     flick: scroller.contentItem
-                    shows: root.shows
+                    shows: root.onPage
                     vitals: vitals
                     agents: agents
                     processes: processView
@@ -744,7 +764,7 @@ Window {
 
                 ClipboardSection {
                     theme: theme
-                    shows: root.shows
+                    shows: root.onPage
                     clipboard: clipboard
                     shelf: shelfBridge
                     visible: !hub.showing_settings && root.page === root.clipboardPage
@@ -781,6 +801,7 @@ Window {
                     shelf: shelfBridge
                     dictation: dictation
                     shows: root.shows
+                    switchedOn: root.switchedOn
                     visible: hub.showing_settings
                 }
                 }

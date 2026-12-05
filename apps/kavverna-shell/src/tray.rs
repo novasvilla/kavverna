@@ -111,7 +111,7 @@ impl StatusIcon {
             return items;
         }
 
-        if settings::is_installed(Feature::MicrophoneTools) {
+        if settings::switched_on(Feature::MicrophoneTools) {
             let muted = mixer_state::every_input_muted();
             items.push(
                 StandardItem {
@@ -130,7 +130,7 @@ impl StatusIcon {
             );
         }
 
-        if settings::is_installed(Feature::OutputSwitcher) {
+        if settings::switched_on(Feature::OutputSwitcher) {
             items.push(
                 StandardItem {
                     label: "Next sound output".into(),

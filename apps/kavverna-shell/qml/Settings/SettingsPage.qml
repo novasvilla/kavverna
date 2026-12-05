@@ -16,6 +16,7 @@ ColumnLayout {
     /// A row for a utility that was removed would offer settings for something not
     /// running, so each one answers for the utility that owns it.
     required property var shows
+    required property var switchedOn
     /// One group open at a time, so the page is an index that unfolds in place rather than a
     /// column somebody has to scroll past to reach the last setting.
     property string openSection: ""
@@ -23,6 +24,19 @@ ColumnLayout {
 
     Layout.fillWidth: true
     spacing: page.theme.pad
+
+    /// A utility's own switch, under the name the catalogue gives it.
+    component UtilitySwitch: SettingRow {
+        id: utility
+
+        required property string feature
+
+        theme: page.theme
+        visible: page.shows(utility.feature)
+        title: page.features.titles[page.features.ids.indexOf(utility.feature)] ?? ""
+        on: page.switchedOn(utility.feature)
+        onToggled: (value) => page.features.choose_switched_on(utility.feature, value)
+    }
 
     Label {
         Layout.fillWidth: true
@@ -220,16 +234,25 @@ ColumnLayout {
     Section {
         theme: page.theme
         title: "SOUND"
-        detail: "Preferred microphone, the outputs the shortcut steps through"
+        detail: "Mixer, preferred microphone, the outputs the shortcut steps through"
         spacing: page.theme.pad
         open: page.openSection === "SOUND"
         onToggled: page.openSection = open ? "" : "SOUND"
-        visible: page.shows("microphone-tools") || page.shows("output-switcher")
+        visible: page.shows("volume-mixer") || page.shows("microphone-tools")
+                 || page.shows("output-switcher")
+
+        UtilitySwitch {
+            feature: "volume-mixer"
+        }
+
+        UtilitySwitch {
+            feature: "microphone-tools"
+        }
 
         ColumnLayout {
             Layout.fillWidth: true
             spacing: page.theme.gapSnug
-            visible: page.shows("microphone-tools")
+            visible: page.switchedOn("microphone-tools")
 
             Label {
                 text: "Come back to this microphone"
@@ -271,10 +294,14 @@ ColumnLayout {
             }
         }
 
+        UtilitySwitch {
+            feature: "output-switcher"
+        }
+
         ColumnLayout {
             Layout.fillWidth: true
             spacing: page.theme.gapSnug
-            visible: page.shows("output-switcher")
+            visible: page.switchedOn("output-switcher")
 
             Label {
                 text: "Move between these outputs"
@@ -531,12 +558,12 @@ ColumnLayout {
     Section {
         theme: page.theme
         title: "CLIPBOARD"
-        detail: "History, what is skipped, emptying, URL rules"
+        detail: "History, what is skipped, emptying, URL rules, transform"
         spacing: page.theme.pad
         open: page.openSection === "CLIPBOARD"
         onToggled: page.openSection = open ? "" : "CLIPBOARD"
         visible: page.shows("clipboard-history") || page.shows("clipboard-auto-clear")
-                 || page.shows("clean-url")
+                 || page.shows("clean-url") || page.shows("clipboard-transform")
 
         SettingRow {
             theme: page.theme
@@ -774,9 +801,17 @@ ColumnLayout {
             }
         }
 
+        UtilitySwitch {
+            feature: "clipboard-transform"
+        }
+
+        UtilitySwitch {
+            feature: "clipboard-auto-clear"
+        }
+
         ChoiceRow {
             theme: page.theme
-            visible: page.shows("clipboard-auto-clear")
+            visible: page.switchedOn("clipboard-auto-clear")
             title: "Empty the clipboard after"
             detail: "Clears what is still pasteable. Saved entries are left alone, and this works with the history switched off."
             current: page.clipboard.clear_after
@@ -792,7 +827,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
-            visible: page.shows("clipboard-auto-clear")
+            visible: page.switchedOn("clipboard-auto-clear")
             title: "Empty it when the machine suspends"
             detail: "Announced by logind just before going to sleep."
             on: page.clipboard.clear_on_suspend
@@ -801,7 +836,7 @@ ColumnLayout {
 
         SettingRow {
             theme: page.theme
-            visible: page.shows("clipboard-auto-clear")
+            visible: page.switchedOn("clipboard-auto-clear")
             title: "Empty it when the screen locks"
             detail: "There is no signal for the displays turning off, so that one is not offered rather than approximated."
             on: page.clipboard.clear_on_screen_lock
@@ -810,9 +845,10 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
-            visible: page.clipboard.clear_after > 0
-                     || page.clipboard.clear_on_suspend
-                     || page.clipboard.clear_on_screen_lock
+            visible: page.switchedOn("clipboard-auto-clear")
+                     && (page.clipboard.clear_after > 0
+                         || page.clipboard.clear_on_suspend
+                         || page.clipboard.clear_on_screen_lock)
             text: "Plasma's own clipboard puts the content straight back whenever anything "
                   + "empties it. Until Prevent empty clipboard is turned off in System "
                   + "Settings under Clipboard, none of this has any visible effect."
@@ -903,12 +939,24 @@ ColumnLayout {
         id: monitoringOrder
         theme: page.theme
         title: "MONITORING PAGE"
-        detail: "The order of its cards"
+        detail: "What it reads, the order of its cards"
         spacing: page.theme.gapSnug
         open: page.openSection === "MONITORING PAGE"
         onToggled: page.openSection = open ? "" : "MONITORING PAGE"
         visible: page.shows("system-monitor") || page.shows("network-monitor")
                  || page.shows("agent-usage")
+
+        UtilitySwitch {
+            feature: "system-monitor"
+        }
+
+        UtilitySwitch {
+            feature: "network-monitor"
+        }
+
+        UtilitySwitch {
+            feature: "agent-usage"
+        }
 
         /// The card just moved, and which way, so the keyboard stays on its arrow when the
         /// list is rebuilt in the new order.
@@ -1008,6 +1056,10 @@ ColumnLayout {
         open: page.openSection === "ENERGY"
         onToggled: page.openSection = open ? "" : "ENERGY"
         visible: page.shows("keep-awake")
+
+        UtilitySwitch {
+            feature: "keep-awake"
+        }
 
         SettingRow {
             theme: page.theme

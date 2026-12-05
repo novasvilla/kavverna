@@ -192,6 +192,11 @@ pub fn any_installed(features: &[Feature]) -> bool {
     features.iter().copied().any(is_installed)
 }
 
+/// Refused for Themes, whose key holds the palette chosen rather than a switch.
+pub fn set_switched_on(feature: Feature, on: bool) -> bool {
+    feature != Feature::Themes && put_bool(enable_key(feature), on)
+}
+
 pub fn set_installed(feature: Feature, installed: bool) -> bool {
     put_bool(&feature.availability_key(), installed)
 }

@@ -560,7 +560,7 @@ Item {
                                 theme: section.theme
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                text: section.vitals.network_received[interfaceRow.index]
+                                text: section.vitals.network_received[interfaceRow.index] ?? ""
                                 font.pixelSize: section.theme.textBody
                                 color: section.theme.secondaryText
                             }
@@ -568,7 +568,7 @@ Item {
                                 theme: section.theme
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                text: section.vitals.network_sent[interfaceRow.index]
+                                text: section.vitals.network_sent[interfaceRow.index] ?? ""
                                 font.pixelSize: section.theme.textBody
                                 color: section.theme.secondaryText
                             }
@@ -577,7 +577,7 @@ Item {
                         LongLabel {
                             theme: section.theme
                             Layout.fillWidth: true
-                            text: section.vitals.network_totals[interfaceRow.index]
+                            text: section.vitals.network_totals[interfaceRow.index] ?? ""
                             font.pixelSize: section.theme.textSmall
                             color: section.theme.mutedText
                         }
@@ -626,14 +626,14 @@ Item {
                         LongLabel {
                             theme: section.theme
                             Layout.fillWidth: true
-                            text: section.vitals.disk_spaces[diskRow.index]
+                            text: section.vitals.disk_spaces[diskRow.index] ?? ""
                             font.pixelSize: section.theme.textBody
                             color: section.theme.secondaryText
                         }
                         LongLabel {
                             theme: section.theme
                             Layout.fillWidth: true
-                            text: section.vitals.disk_rates[diskRow.index]
+                            text: section.vitals.disk_rates[diskRow.index] ?? ""
                             font.pixelSize: section.theme.textSmall
                             color: section.theme.mutedText
                         }
