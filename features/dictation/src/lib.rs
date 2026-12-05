@@ -1,16 +1,20 @@
 //! Turning speech into text typed where the user is working.
 
 pub mod agreement;
+mod engine;
 pub mod punctuation;
 mod recognizer;
 mod session;
 mod source;
 pub mod vocabulary;
+mod whisper;
 
+pub use engine::Engine;
 pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};
 pub use source::{AudioSource, WavSource};
 pub use vocabulary::Vocabulary;
+pub use whisper::{Card, Device, WhisperRecognizer, cards, main_device};
 
 use std::time::Duration;
 
@@ -30,4 +34,6 @@ pub enum DictationError {
     Recognizer(String),
     #[error("audio source failed: {0}")]
     Source(String),
+    #[error("speech recognition was stopped")]
+    Aborted,
 }

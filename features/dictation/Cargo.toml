@@ -9,6 +9,9 @@ repository.workspace = true
 [dependencies]
 hound.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+whisper-rs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tracing-subscriber.workspace = true

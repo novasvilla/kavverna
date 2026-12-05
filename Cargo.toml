@@ -77,6 +77,9 @@ futures-util = "0.3.34"
 # Audio files
 hound = "3.5.1"
 
+# Speech recognition
+whisper-rs = { version = "0.16", features = ["vulkan", "tracing_backend", "raw-api"] }
+
 # Diagnostics
 thiserror = "2.0.20"
 tracing = "0.1.44"
