@@ -71,6 +71,8 @@ pub enum UpdateError {
     Unsigned(Version),
     #[error("the signature of version {0} does not match")]
     BadSignature(Version),
+    #[error("the signature at version {expected} is for another release: {signed_for}")]
+    SignedForAnotherRelease { expected: Version, signed_for: String },
     #[error("the built-in public key is not a minisign key")]
     InvalidKey,
     #[error("the update record is unreadable: {0}")]

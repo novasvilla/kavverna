@@ -71,6 +71,7 @@ fn stage_version(
 
     if package.exists() {
         if let Ok(signature) = Signature::from_file(&signature_file)
+            && signed_for(&signature, version).is_ok()
             && verifies(key, &signature, &package)?
         {
             return Ok(package);
@@ -116,10 +117,32 @@ fn fetch_signature(
         other => other?,
     }
     fs::rename(&part, signature_file)?;
-    Signature::from_file(signature_file).map_err(|_| {
-        let _ = fs::remove_file(signature_file);
-        UpdateError::BadSignature(version)
-    })
+    let checked = Signature::from_file(signature_file)
+        .map_err(|_| UpdateError::BadSignature(version))
+        .and_then(|signature| signed_for(&signature, version).map(|()| signature));
+    if checked.is_err() {
+        remove_if_present(signature_file)?;
+    }
+    checked
+}
+
+/// The signed trusted comment is exactly `kavverna <X.Y.Z> x86_64` (`minisign -S -t`), so an
+/// older signed package served under a newer release's address is refused. Checked here before
+/// the download and authenticated when the package itself verifies.
+fn signed_for(signature: &Signature, version: Version) -> Result<(), UpdateError> {
+    let comment = signature.trusted_comment();
+    if comment == trusted_comment(version) {
+        Ok(())
+    } else {
+        Err(UpdateError::SignedForAnotherRelease {
+            expected: version,
+            signed_for: comment.to_owned(),
+        })
+    }
+}
+
+fn trusted_comment(version: Version) -> String {
+    format!("kavverna {version} x86_64")
 }
 
 /// A key or algorithm mismatch is as much a refusal as a bad signature.
@@ -183,8 +206,12 @@ mod tests {
             self.0.pk.to_base64()
         }
 
-        fn sign(&self, bytes: &[u8]) -> Vec<u8> {
-            minisign::sign(Some(&self.0.pk), &self.0.sk, Cursor::new(bytes), None, None)
+        fn sign(&self, version: &str, bytes: &[u8]) -> Vec<u8> {
+            self.sign_as(&trusted_comment(Version::parse(version).unwrap()), bytes)
+        }
+
+        fn sign_as(&self, comment: &str, bytes: &[u8]) -> Vec<u8> {
+            minisign::sign(Some(&self.0.pk), &self.0.sk, Cursor::new(bytes), Some(comment), None)
                 .unwrap()
                 .into_string()
                 .into_bytes()
@@ -230,8 +257,8 @@ mod tests {
 
     fn signed_releases(signer: &Signer) -> Releases {
         let mut releases = Releases::default();
-        releases.publish("0.6.0", b"old package", signer.sign(b"old package"));
-        releases.publish("0.7.0", b"new package", signer.sign(b"new package"));
+        releases.publish("0.6.0", b"old package", signer.sign("0.6.0", b"old package"));
+        releases.publish("0.7.0", b"new package", signer.sign("0.7.0", b"new package"));
         releases
     }
 
@@ -268,7 +295,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let signer = Signer::new();
         let mut releases = signed_releases(&signer);
-        releases.publish("0.7.0", b"new packagf", signer.sign(b"new package"));
+        releases.publish("0.7.0", b"new packagf", signer.sign("0.7.0", b"new package"));
 
         let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
 
@@ -281,7 +308,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let signer = Signer::new();
         let mut releases = signed_releases(&signer);
-        releases.publish("0.7.0", b"new package", Signer::new().sign(b"new package"));
+        releases.publish("0.7.0", b"new package", Signer::new().sign("0.7.0", b"new package"));
 
         let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
 
@@ -294,7 +321,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let signer = Signer::new();
         let mut releases = signed_releases(&signer);
-        releases.publish("0.6.0", b"old package", Signer::new().sign(b"old package"));
+        releases.publish("0.6.0", b"old package", Signer::new().sign("0.6.0", b"old package"));
 
         let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
 
@@ -429,5 +456,70 @@ mod tests {
         .unwrap();
 
         assert_eq!(fs::read(&staged.package).unwrap(), b"new package");
+    }
+
+    #[test]
+    fn an_older_package_signed_for_its_own_version_is_refused_under_a_newer_address() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        releases.publish("0.7.0", b"old package", signer.sign("0.6.0", b"old package"));
+
+        let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
+
+        assert!(matches!(
+            result,
+            Err(UpdateError::SignedForAnotherRelease { expected, ref signed_for })
+                if expected == version("0.7.0") && signed_for == "kavverna 0.6.0 x86_64"
+        ));
+        assert!(!releases.asked.contains(&package_url("0.7.0")));
+        assert!(files_in(&cache.path().join("updates/0.7.0")).is_empty());
+    }
+
+    #[test]
+    fn a_trusted_comment_that_is_not_exactly_the_release_is_refused() {
+        let signer = Signer::new();
+        for comment in ["kavverna 0.7.0", "kavverna 0.7.0 x86_64 ", "timestamp:1700000000", ""] {
+            let cache = tempfile::tempdir().unwrap();
+            let mut releases = signed_releases(&signer);
+            releases.publish("0.7.0", b"new package", signer.sign_as(comment, b"new package"));
+
+            let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
+
+            assert!(
+                matches!(result, Err(UpdateError::SignedForAnotherRelease { .. })),
+                "{comment:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_previous_package_must_be_signed_for_the_running_version() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        releases.publish("0.6.0", b"old package", signer.sign("0.5.0", b"old package"));
+
+        let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
+
+        assert!(matches!(
+            result,
+            Err(UpdateError::SignedForAnotherRelease { expected, .. }) if expected == version("0.6.0")
+        ));
+    }
+
+    #[test]
+    fn a_staged_package_whose_signature_names_another_release_is_not_reused() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key()).unwrap();
+        let signature = cache.path().join("updates/0.7.0").join(format!("{PACKAGE}.minisig"));
+        fs::write(&signature, signer.sign_as("kavverna 0.6.0 x86_64", b"new package")).unwrap();
+        releases.asked.clear();
+
+        releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key()).unwrap();
+
+        assert!(releases.asked.contains(&package_url("0.7.0")));
     }
 }
