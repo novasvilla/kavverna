@@ -8,7 +8,7 @@ use cxx_qt_lib::{QList, QString, QStringList};
 use feature_catalog::Feature;
 use strum::IntoEnumIterator;
 
-use crate::{settings, tray};
+use crate::{pages, settings, tray};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -32,6 +32,7 @@ pub mod qobject {
         #[qproperty(QList_bool, installed)]
         #[qproperty(QList_bool, built)]
         #[qproperty(QList_bool, switched_on)]
+        #[qproperty(QList_bool, pages_shown)]
         #[qproperty(i32, installed_count)]
         #[qproperty(i32, built_count)]
         #[qproperty(bool, restart_required)]
@@ -43,6 +44,9 @@ pub mod qobject {
     unsafe extern "RustQt" {
         #[qinvokable]
         fn attach(self: Pin<&mut FeaturesView>);
+        // For a switch written through another view: the clipboard history's and the jiggle's.
+        #[qinvokable]
+        fn refresh(self: Pin<&mut FeaturesView>);
         #[qinvokable]
         fn choose_installed(self: Pin<&mut FeaturesView>, id: &QString, installed: bool);
         #[qinvokable]
@@ -67,6 +71,7 @@ pub struct FeaturesViewRust {
     installed: QList<bool>,
     built: QList<bool>,
     switched_on: QList<bool>,
+    pages_shown: QList<bool>,
     installed_count: i32,
     built_count: i32,
     restart_required: bool,
@@ -125,6 +130,11 @@ impl qobject::FeaturesView {
         self.as_mut().set_installed(installed);
         self.as_mut().set_built(built);
         self.as_mut().set_switched_on(switched_on);
+        let mut pages_shown = QList::<bool>::default();
+        for shown in settings::read(pages::shown_in) {
+            pages_shown.append(shown);
+        }
+        self.as_mut().set_pages_shown(pages_shown);
         self.as_mut().set_installed_count(live as i32);
         self.as_mut().set_built_count(total as i32);
         self.as_mut().set_settings_writable(settings::can_save());

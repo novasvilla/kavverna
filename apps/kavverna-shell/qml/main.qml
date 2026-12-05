@@ -87,22 +87,10 @@ Window {
         return root.switchedInSettings.includes(id) ? root.switchedOn(id) : root.shows(id)
     }
 
-    function showsAny(ids) {
-        return ids.some(root.onPage)
-    }
-
-    /// What each page is there for. Stated once so the tab strip and the page itself cannot
-    /// disagree about whether it should exist.
-    readonly property var pageNeeds: [
-        ["keep-awake"],
-        ["volume-mixer", "output-switcher", "microphone-tools"],
-        ["system-monitor", "network-monitor", "agent-usage"],
-        ["clipboard-history", "clipboard-auto-clear", "clean-url", "clipboard-transform", "shelf"],
-        ["mouse-jiggle", "dictation"]
-    ]
-
+    /// Whether a page has anything on it, decided in `pages.rs` so the tab strip and the page
+    /// itself cannot disagree about whether it should exist.
     function pageShown(which) {
-        return root.showsAny(root.pageNeeds[which])
+        return features.pages_shown[which] === true
     }
 
     /// Opening onto a page whose utilities were all removed would show an empty panel, so the
@@ -111,7 +99,7 @@ Window {
         if (root.pageShown(hub.page)) {
             return
         }
-        for (let which = 0; which < root.pageNeeds.length; which += 1) {
+        for (let which = 0; which < features.pages_shown.length; which += 1) {
             if (root.pageShown(which)) {
                 hub.page = which
                 return
@@ -256,7 +244,7 @@ Window {
 
     KavvernaPanel {
         id: hub
-        onMouse_jiggleChanged: root.landOnSomethingVisible()
+        onMouse_jiggleChanged: features.refresh()
         Component.onCompleted: {
             root.reportScreens()
             report_screen(Screen.desktopAvailableWidth, Screen.desktopAvailableHeight)
@@ -327,14 +315,13 @@ Window {
     ClipboardView {
         id: clipboard
         Component.onCompleted: attach()
-        onEnabledChanged: root.landOnSomethingVisible()
+        onEnabledChanged: features.refresh()
     }
 
     FeaturesView {
         id: features
         Component.onCompleted: attach()
-        onInstalledChanged: root.landOnSomethingVisible()
-        onSwitched_onChanged: root.landOnSomethingVisible()
+        onPages_shownChanged: root.landOnSomethingVisible()
     }
 
     ShelfView {
@@ -626,20 +613,15 @@ Window {
                         model: [
                             { icon: "audio-volume-high", name: "Sound", page: root.soundPage,
                               ready: mixer.available,
-                              unready: "Sound is waiting for PipeWire",
-                              needs: root.pageNeeds[root.soundPage] },
+                              unready: "Sound is waiting for PipeWire" },
                             { icon: "office-chart-area", name: "Monitoring", page: root.monitoringPage,
-                              ready: true, unready: "",
-                              needs: root.pageNeeds[root.monitoringPage] },
+                              ready: true, unready: "" },
                             { icon: "edit-paste", name: "Clipboard", page: root.clipboardPage,
-                              ready: true, unready: "",
-                              needs: root.pageNeeds[root.clipboardPage] },
+                              ready: true, unready: "" },
                             { icon: "input-mouse", name: "Tools", page: root.toolsPage,
-                              ready: true, unready: "",
-                              needs: root.pageNeeds[root.toolsPage] },
+                              ready: true, unready: "" },
                             { icon: "", name: "Energy", page: root.energyPage,
-                              ready: true, unready: "",
-                              needs: root.pageNeeds[root.energyPage] }
+                              ready: true, unready: "" }
                         ]
 
                         // Left enabled while its utility is not ready, so the pointer still
@@ -649,7 +631,7 @@ Window {
                             required property var modelData
                             readonly property bool current: root.page === modelData.page
 
-                            visible: root.showsAny(modelData.needs)
+                            visible: root.pageShown(modelData.page)
                             Layout.fillWidth: visible
                             Layout.fillHeight: true
                             theme: root.panelTheme
