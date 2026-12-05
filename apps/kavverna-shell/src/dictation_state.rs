@@ -358,6 +358,8 @@ struct Fetch {
 
 struct Adoption {
     models: Vec<&'static Model>,
+    /// Asked for by Download: fetched if none of its copies passes the check.
+    then_download: Option<&'static Model>,
     found: Arc<Mutex<Vec<(String, u64, u64)>>>,
     /// Each file tried, with how it went.
     worker: JoinHandle<Vec<Adopted>>,
@@ -393,6 +395,18 @@ impl Models {
         if was.iter().any(|declined| declined == model.id) {
             settings::put_texts(settings::DICTATION_MODELS_DECLINED, &without(was, model.id));
         }
+        // A copy another app already holds is adopted instead; the network is the fallback.
+        self.look(store.clone(), &dictation::elsewhere(), on_change);
+        if let Some(adoption) = self.adoption.as_mut()
+            && adoption.models.contains(&model)
+        {
+            adoption.then_download = Some(model);
+            return;
+        }
+        self.start_download(model, store, on_change);
+    }
+
+    fn start_download(&mut self, model: &'static Model, store: ModelStore, on_change: &dyn Fn()) {
         let cancel = Arc::new(AtomicBool::new(false));
         let held = Arc::new(AtomicU64::new(0));
         let worker = {
@@ -450,7 +464,7 @@ impl Models {
             return;
         };
         self.shown_found = lock_found(&found).clone();
-        self.adoption = Some(Adoption { models, found, worker });
+        self.adoption = Some(Adoption { models, then_download: None, found, worker });
         publish_found(self.shown_found.clone(), on_change);
     }
 
@@ -534,6 +548,11 @@ impl Models {
             settings::put_text(settings::DICTATION_MODEL, first.file);
         }
         publish_found(Vec::new(), on_change);
+        if let (Some(model), Some(store)) = (adoption.then_download, ModelStore::local())
+            && !(store.holds(model) && store.holds(&VAD))
+        {
+            self.start_download(model, store, on_change);
+        }
     }
 
     fn tick_fetch(&mut self, on_change: &dyn Fn()) {

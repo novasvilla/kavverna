@@ -180,6 +180,8 @@ impl ModelStore {
     ) -> Result<Placement, AdoptError> {
         fs::create_dir_all(&self.0)?;
         fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700))?;
+        // A hard link to a symlink links the symlink itself, which dangles once its target goes.
+        let from = &fs::canonicalize(from)?;
         if fs::metadata(from)?.len() != model.bytes {
             return Err(AdoptError::Checksum);
         }
@@ -524,6 +526,29 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), body);
         let mode = fs::metadata(&source).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o644);
+    }
+
+    #[test]
+    fn a_model_reached_through_a_symlink_is_adopted_as_the_file_itself() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (home, store) = home_and_store();
+        let real = home.path().join("elsewhere/ggml-fake.bin");
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::write(&real, &body).unwrap();
+        let root = home.path().join(".local/share/whisper");
+        fs::create_dir_all(&root).unwrap();
+        let link = root.join("ggml-fake.bin");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        store.adopt(model, &link, |_, _| {}, &AtomicBool::new(false)).unwrap();
+        fs::remove_file(&real).unwrap();
+        fs::write(&real, b"replaced by the other app").unwrap();
+
+        let adopted = fs::symlink_metadata(store.path(model)).unwrap();
+        assert!(adopted.file_type().is_file());
+        assert_eq!(fs::read(store.path(model)).unwrap(), body);
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
     }
 
     #[test]
