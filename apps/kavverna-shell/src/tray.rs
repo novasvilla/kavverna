@@ -254,7 +254,7 @@ impl Tray for StatusIcon {
 
 /// Filled in as soon as a host answers, which on a session started from autostart is usually
 /// not on the first try.
-pub type TrayIcon = std::sync::Arc<std::sync::Mutex<Option<Handle<StatusIcon>>>>;
+type TrayIcon = std::sync::Arc<std::sync::Mutex<Option<Handle<StatusIcon>>>>;
 
 /// For the parts of the menu that read other features' state when it is built, which ksni
 /// keeps until the next update.
@@ -268,10 +268,16 @@ pub fn refresh() -> bool {
     handle.and_then(|handle| handle.update(|_: &mut StatusIcon| {})).is_some()
 }
 
+/// Shows `showing` on the icon. False when no tray has answered yet.
+pub fn show_status(showing: StatusIcon) -> bool {
+    let handle = SHOWN.get().and_then(|icon| icon.lock().ok().and_then(|held| held.clone()));
+    handle.and_then(|handle| handle.update(move |icon| *icon = showing)).is_some()
+}
+
 /// Returns at once and keeps asking in the background. Blocking here would hold the interface
 /// back on exactly the session where the panel is still starting, and one attempt would leave
 /// the application running with no way to reach it.
-pub fn show() -> TrayIcon {
+pub fn show() {
     const ATTEMPTS: u32 = 60;
     const BETWEEN: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -298,8 +304,6 @@ pub fn show() -> TrayIcon {
             }
         }
     });
-
-    icon
 }
 
 #[cfg(test)]

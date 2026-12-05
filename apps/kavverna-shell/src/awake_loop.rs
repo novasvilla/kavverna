@@ -1,38 +1,82 @@
-use crate::command::Command;
-use crate::tray::{StatusIcon, TrayIcon};
+use crate::command::{self, Command};
+use crate::switch::Running;
+use crate::tray::{self, StatusIcon};
 use crate::{awake_state, jiggle_state, panel, settings};
+use feature_catalog::Feature;
 use keep_awake::{Activity, Hold, KeepAwake, Keystroke, MouseJiggle};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 const TICK: Duration = Duration::from_secs(1);
 
-/// Runs on its own thread with a current-thread runtime, so neither Qt's event loop nor
-/// ksni's has to accommodate it.
-pub fn run(commands: Receiver<Command>, tray: TrayIcon) {
-    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime,
-        Err(err) => {
-            tracing::error!(%err, "keep awake unavailable: no runtime");
+/// A stop waits for the release this long at most. Past it the bus connections close with the
+/// thread, which ends both kinds of hold anyway.
+const RELEASE_DEADLINE: Duration = Duration::from_millis(800);
+
+/// What was held when Kavverna last closed is put back once, as it starts, and never again on
+/// switching keep awake off and on.
+static RESTORED: AtomicBool = AtomicBool::new(false);
+
+/// The loop runs while keep awake or mouse jiggle is on, the jiggle reading its own switch on
+/// every tick. Only keep awake is here, so switching the jiggle never drops a hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AwakeWants {
+    pub keep_awake: bool,
+}
+
+pub fn start(wants: AwakeWants) -> Option<Running> {
+    let (sender, commands) = std::sync::mpsc::channel();
+    command::publish(Some(sender));
+    Running::spawn("kavverna-awake", stop, move || run(wants, commands))
+}
+
+/// Dropping the sender ends the loop, which releases the hold without writing it down, so a
+/// restart with keep awake on still restores it.
+fn stop() {
+    command::publish(None);
+    awake_state::set_hold(false, None);
+    jiggle_state::set(jiggle_state::JiggleState::default());
+    if panel::is_open() {
+        panel::publish_awake(false, None);
+    }
+    tray::show_status(StatusIcon::default());
+}
+
+/// The bus connections and their runtime, held only while keep awake is switched on.
+struct Holding {
+    runtime: tokio::runtime::Runtime,
+    keep_awake: KeepAwake,
+}
+
+impl Holding {
+    fn connect() -> Option<Self> {
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => runtime,
+            Err(err) => {
+                tracing::error!(%err, "keep awake unavailable: no runtime");
+                return None;
+            }
+        };
+        match runtime.block_on(KeepAwake::connect()) {
+            Ok(keep_awake) => Some(Self { runtime, keep_awake }),
+            Err(err) => {
+                tracing::error!(%err, "keep awake unavailable: no session bus");
+                None
+            }
+        }
+    }
+
+    fn restore_once(&mut self) {
+        if RESTORED.swap(true, Ordering::AcqRel)
+            || !settings::bool_at(settings::RESTORE_ON_START, settings::RESTORE_ON_START_DEFAULT)
+        {
             return;
         }
-    };
-
-    let mut keep_awake = match runtime.block_on(KeepAwake::connect()) {
-        Ok(keep_awake) => keep_awake,
-        Err(err) => {
-            tracing::error!(%err, "keep awake unavailable: no session bus");
-            return;
-        }
-    };
-
-    let (shortest, longest) = jiggle_range();
-    let mut jiggle = MouseJiggle::between(shortest, longest);
-
-    if settings::bool_at(settings::RESTORE_ON_START, settings::RESTORE_ON_START_DEFAULT) {
         match remembered_hold(now_in_seconds()) {
             Some(hold) => {
-                if let Err(err) = runtime.block_on(keep_awake.engage(hold, settings::scope())) {
+                let engaging = self.keep_awake.engage(hold, settings::scope());
+                if let Err(err) = self.runtime.block_on(engaging) {
                     tracing::error!(%err, "could not restore keep awake on start");
                 } else {
                     tracing::info!(?hold, "keep awake restored on start");
@@ -42,6 +86,25 @@ pub fn run(commands: Receiver<Command>, tray: TrayIcon) {
         }
     }
 
+    fn release_before_stopping(mut self) {
+        let releasing = tokio::time::timeout(RELEASE_DEADLINE, self.keep_awake.release());
+        if self.runtime.block_on(releasing).is_err() {
+            tracing::warn!("keep awake release did not answer in time, dropping the connection");
+        }
+    }
+}
+
+/// Runs on its own thread with a current-thread runtime, so neither Qt's event loop nor
+/// ksni's has to accommodate it.
+fn run(wants: AwakeWants, commands: Receiver<Command>) {
+    let mut holding = if wants.keep_awake { Holding::connect() } else { None };
+    if let Some(holding) = holding.as_mut() {
+        holding.restore_once();
+    }
+
+    let (shortest, longest) = jiggle_range();
+    let mut jiggle = MouseJiggle::between(shortest, longest);
+
     // What the panel and the tray were last given. The loop ticks every second for the timers,
     // but most ticks change nothing either of them shows, and each push costs a trip to the Qt
     // thread or a full rebuild of the tray.
@@ -50,44 +113,56 @@ pub fn run(commands: Receiver<Command>, tray: TrayIcon) {
 
     loop {
         match commands.recv_timeout(TICK) {
-            Ok(Command::Engage(hold, requested)) => {
-                if let Err(err) = runtime.block_on(keep_awake.engage(hold, requested)) {
-                    tracing::error!(%err, "could not engage keep awake");
-                }
-                remember(&keep_awake);
-            }
-            Ok(Command::Extend(extra)) => {
-                if keep_awake.extend(extra) {
-                    remember(&keep_awake);
-                } else {
-                    tracing::info!("nothing to extend: no timed hold running");
-                }
-            }
-            Ok(Command::Release) => {
-                runtime.block_on(keep_awake.release());
-                remember(&keep_awake);
-            }
             Ok(Command::NudgeNow) => {
                 jiggle.set_screen(jiggle_state::screen());
                 let (activity, keystroke) = jiggle_activity();
                 jiggle.set_activity(activity, keystroke);
                 jiggle.nudge_now();
             }
+            // With keep awake off these do nothing and write nothing down, so the remembered
+            // hold survives until keep awake is back.
+            Ok(Command::Engage(hold, requested)) => {
+                if let Some(Holding { runtime, keep_awake }) = holding.as_mut() {
+                    if let Err(err) = runtime.block_on(keep_awake.engage(hold, requested)) {
+                        tracing::error!(%err, "could not engage keep awake");
+                    }
+                    remember(keep_awake);
+                }
+            }
+            Ok(Command::Extend(extra)) => {
+                if let Some(Holding { keep_awake, .. }) = holding.as_mut() {
+                    if keep_awake.extend(extra) {
+                        remember(keep_awake);
+                    } else {
+                        tracing::info!("nothing to extend: no timed hold running");
+                    }
+                }
+            }
+            Ok(Command::Release) => {
+                if let Some(Holding { runtime, keep_awake }) = holding.as_mut() {
+                    runtime.block_on(keep_awake.release());
+                    remember(keep_awake);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {
-                if runtime.block_on(keep_awake.expire_if_due()) {
-                    remember(&keep_awake);
+                if let Some(Holding { runtime, keep_awake }) = holding.as_mut()
+                    && runtime.block_on(keep_awake.expire_if_due())
+                {
+                    remember(keep_awake);
                     announce_expiry();
                 }
             }
             Err(RecvTimeoutError::Disconnected) => {
-                runtime.block_on(keep_awake.release());
+                if let Some(holding) = holding {
+                    holding.release_before_stopping();
+                }
                 return;
             }
         }
 
         // A tool in its own right: it runs whenever it is switched on, whether or not sleep
         // is being held off.
-        let jiggling = settings::bool_at(settings::MOUSE_JIGGLE, settings::MOUSE_JIGGLE_DEFAULT);
+        let jiggling = settings::switched_on(Feature::MouseJiggle);
         if jiggling {
             let (shortest, longest) = jiggle_range();
             jiggle.set_range(shortest, longest);
@@ -107,8 +182,8 @@ pub fn run(commands: Receiver<Command>, tray: TrayIcon) {
         };
         jiggle_state::set(jiggling);
 
-        let active = keep_awake.is_active();
-        let remaining = keep_awake.remaining();
+        let active = holding.as_ref().is_some_and(|held| held.keep_awake.is_active());
+        let remaining = holding.as_ref().and_then(|held| held.keep_awake.remaining());
 
         awake_state::set_hold(active, remaining);
 
@@ -125,12 +200,9 @@ pub fn run(commands: Receiver<Command>, tray: TrayIcon) {
         }
 
         let showing = StatusIcon::showing(active, remaining);
-        if tray_shows != Some(showing) {
-            // Remembered only once a tray took it: the host can take half a minute to answer.
-            let handle = tray.lock().ok().and_then(|held| held.clone());
-            if handle.and_then(|tray| tray.update(move |icon| *icon = showing)).is_some() {
-                tray_shows = Some(showing);
-            }
+        // Remembered only once a tray took it: the host can take half a minute to answer.
+        if tray_shows != Some(showing) && tray::show_status(showing) {
+            tray_shows = Some(showing);
         }
     }
 }

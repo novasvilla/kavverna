@@ -1,5 +1,5 @@
 use keep_awake::{Hold, Scope};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
 pub enum Command {
@@ -9,16 +9,17 @@ pub enum Command {
     NudgeNow,
 }
 
-static COMMANDS: OnceLock<Sender<Command>> = OnceLock::new();
+static COMMANDS: Mutex<Option<Sender<Command>>> = Mutex::new(None);
 
-pub fn publish(sender: Sender<Command>) {
-    let _ = COMMANDS.set(sender);
+/// `None` stops the awake loop, which ends when its one sender goes.
+pub fn publish(sender: Option<Sender<Command>>) {
+    *COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = sender;
 }
 
-/// Silently does nothing before the keep awake thread is up, which only happens during the
-/// few milliseconds of startup.
+/// Silently does nothing while neither keep awake nor mouse jiggle is switched on.
 pub fn send(command: Command) {
-    if let Some(sender) = COMMANDS.get() {
+    if let Some(sender) = COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+    {
         let _ = sender.send(command);
     }
 }

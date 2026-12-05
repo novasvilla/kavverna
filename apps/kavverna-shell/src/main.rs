@@ -99,9 +99,6 @@ fn main() {
         Err(err) => tracing::warn!(%err, "running without a remote interface: {}", err),
     }
 
-    let (sender, requests) = std::sync::mpsc::channel();
-    command::publish(sender);
-
     // A utility removed in the features list never starts, which is what makes that switch
     // mean something rather than only hiding a page.
     let clipboard = [
@@ -119,10 +116,7 @@ fn main() {
         auto_clear::serve(bus.handle().clone());
     }
 
-    let tray = tray::show();
-    if settings::any_installed(&[Feature::KeepAwake, Feature::MouseJiggle]) {
-        std::thread::spawn(move || awake_loop::run(requests, tray));
-    }
+    tray::show();
     if settings::any_installed(&clipboard) {
         std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
     }

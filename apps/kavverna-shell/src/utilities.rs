@@ -1,5 +1,6 @@
 //! The one place that names which utility runs on which switch.
 
+use crate::awake_loop::{self, AwakeWants};
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
 use crate::{agent_usage_state, mixer_state, process_state, settings, vitals_state};
@@ -14,6 +15,7 @@ pub struct Wants {
     pub sampled: Option<Sampled>,
     pub folds: bool,
     pub agents: bool,
+    pub awake: Option<AwakeWants>,
 }
 
 pub fn wants_in(prefs: &Preferences) -> Wants {
@@ -26,6 +28,11 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
         sampled: (system || network).then_some(Sampled { system, network }),
         folds: system,
         agents: settings::switched_on_in(prefs, Feature::AgentUsage),
+        awake: {
+            let keep_awake = settings::switched_on_in(prefs, Feature::KeepAwake);
+            let jiggle = settings::switched_on_in(prefs, Feature::MouseJiggle);
+            (keep_awake || jiggle).then_some(AwakeWants { keep_awake })
+        },
     }
 }
 
@@ -36,6 +43,7 @@ pub fn serve() {
         let mut vitals = Switch::new(vitals_state::start);
         let mut folds = Switch::new(|()| process_state::start());
         let mut agents = Switch::new(|()| agent_usage_state::start());
+        let mut awake = Switch::new(awake_loop::start);
         let mut sound = Switch::new(|()| mixer_state::start());
         let mut seen = settings::generation();
         loop {
@@ -45,6 +53,7 @@ pub fn serve() {
             vitals.follow(wants.sampled);
             folds.follow(wants.folds.then_some(()));
             agents.follow(wants.agents.then_some(()));
+            awake.follow(wants.awake);
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
             seen = settings::wait_for_change(seen);
@@ -111,6 +120,26 @@ mod tests {
 
         prefs.set_bool(&Feature::OutputSwitcher.availability_key(), false);
         assert!(!wants_in(&prefs).sound, "a removed utility keeps nothing running");
+    }
+
+    #[test]
+    fn jiggle_alone_keeps_the_awake_loop_without_keep_awake() {
+        let mut prefs = blank();
+        assert_eq!(wants_in(&prefs).awake, Some(AwakeWants { keep_awake: true }));
+
+        let jiggle = Feature::MouseJiggle.describe().enable_keys[0];
+        prefs.set_bool(jiggle, true);
+        assert_eq!(
+            wants_in(&prefs).awake,
+            Some(AwakeWants { keep_awake: true }),
+            "switching the jiggle must not restart the loop and drop a hold"
+        );
+
+        switch_off(&mut prefs, Feature::KeepAwake);
+        assert_eq!(wants_in(&prefs).awake, Some(AwakeWants { keep_awake: false }));
+
+        prefs.set_bool(jiggle, false);
+        assert_eq!(wants_in(&prefs).awake, None);
     }
 
     #[test]
