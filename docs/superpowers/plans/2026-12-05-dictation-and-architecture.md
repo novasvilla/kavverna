@@ -218,6 +218,12 @@ The smallest slice of the architecture work that dictation stands on. The rest w
 - [ ] P4b.2 A Dictation card on the panel's Tools page beside the other tools: on/off, state,
       model in use with a quick switch among installed models and Download for the
       recommended one, language, the `Meta+H` hint, and a link to the full settings section.
+- [ ] P4b.3 Long hands-free dictation ends by itself or by a click: a check button on the pill
+      finishes and pastes (beside the cancel cross); after N seconds without voice the dictation
+      finishes and pastes on its own, hands-free only (a hold ends on release). N is a setting:
+      off, 3, 5 or 10 s, default 5, shown in the panel card and in Settings. Voice means the
+      level above a floor or new words from the live pass, since a gated microphone gives exact
+      zeros and an ungated one a noise floor.
 
 ### P5. Packaging
 
@@ -294,6 +300,8 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05: the author asked for long dictation to end on a click or after seconds of silence
+  (P4b.3).
 - 2026-12-05: first real use: dictation works (the first failure was a muted microphone); the
   pill was judged ugly and is being redesigned (P4b.1); the author asked for a Dictation card
   in the panel's Tools page so models and language are at hand without Settings (P4b.2).
