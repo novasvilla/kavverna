@@ -11,19 +11,19 @@ subtitle writing live in a new `features/transcription` crate that borrows the d
 engine; the shell adds one state/view pair per tool and QML on the Tools page. Each tool is a
 catalogue feature in the Tools group, so it can be removed and switched like any other.
 
-**Tech Stack:** Rust 2024, zbus 5, whisper-rs 0.16 (through `features/dictation`), the FFmpeg
-libraries through the `ffmpeg-next` crate, cxx-qt 0.10, QtQuick Shapes, LayerShellQt.
+**Tech Stack:** Rust 2024, zbus 5, whisper-rs 0.16 (through `features/dictation`), symphonia
+(pure Rust demuxing and decoding) with libopus for Opus tracks, rubato for resampling, cxx-qt
+0.10, QtQuick Shapes, LayerShellQt.
 
 **Spec:** `docs/superpowers/plans/2026-12-05-dictation-and-architecture.md` (P4b.4, D4, D15, D17,
-D18; section 3b).
+D18, C13; section 3b).
 
 ## Global Constraints
 
-- Nothing to install apart from Kavverna (D4). New system libraries become `depends` in
-  `packaging/PKGBUILD` and `.SRCINFO` (FFmpeg: `ffmpeg`), never a separate download.
-- External programs: only tools that ship with Plasma itself, and only for desktop settings with
-  no D-Bus interface (D17): `plasma-apply-lookandfeel` for dark mode, `kwriteconfig6` for night
-  light. Everything else through D-Bus.
+- Nothing to install apart from Kavverna (D4). A new system library becomes a `depends` in
+  `packaging/PKGBUILD` and `.SRCINFO` (libopus: `opus`), never a separate download.
+- One external program, approved by the author (D17): `plasma-apply-lookandfeel` for dark mode.
+  Everything else in-process or through D-Bus.
 - Network: none. File transcription uses a model already on disk; with none, it offers the
   dictation model download that exists today.
 - Every colour and repeated dimension from `Theme.qml`; icons through `Kirigami.Icon`; no
@@ -95,12 +95,17 @@ use"):**
   `plasma-apply-lookandfeel -a <package>` (D17). The config root is a parameter (discovery
   rule in CLAUDE.md).
 - `desktop_settings::night_light() -> NightLight { available, on }` and
-  `set_night_light(bool)` (D18): read `org.kde.KWin.NightLight` properties on
-  `/org/kde/KWin/NightLight`. When night light is configured (`enabled`), on/off is
-  `uninhibit`/`inhibit`. When it is not, switching on writes `[NightColor] Active=true`,
-  `Mode=Constant`, `NightTemperature=4500` to `kwinrc` with `kwriteconfig6` and calls KWin's
-  `reconfigure`; switching off restores the values that were there before (remembered in
-  Kavverna's state dir, so a restart in between still restores them).
+  `set_night_light(bool)` (D18: on means warm now, whatever the schedule or the hour). State
+  from `org.kde.KWin.NightLight` on `/org/kde/KWin/NightLight` (`available`, `enabled`,
+  `running`, `inhibited`). On: remember the `[NightColor]` values `Active`, `Mode` and
+  `NightTemperature` from `kwinrc` (in Kavverna's state dir, so a restart in between still
+  restores them), write `Active=true`, `Mode=Constant`, `NightTemperature=4500` in-process
+  (group, keys and the `Constant` choice as `/usr/share/config.kcfg/nightlightsettings.kcfg`
+  names them; every other line of `kwinrc` kept byte for byte, atomic write), then call
+  `org.kde.KWin` `/KWin` `reconfigure`. Off: write back what was remembered (absent keys
+  removed) and `reconfigure`. Night light running by its own schedule when the button is
+  pressed off: `inhibit`, keeping the cookie, `uninhibit` on the next press. The config root is
+  a parameter.
 - `removable::mounted() -> Vec<Removable { label, device }>` and `eject_all()`: UDisks2 drives
   that are `Removable` or `Ejectable` with mounted filesystems; unmount each filesystem, then
   `Eject` (falling back to `PowerOff`). Never touches a non-removable drive.
@@ -149,13 +154,16 @@ use"):**
   `qml/MenuPanel/TranscriptionCard.qml`
 - Modify: workspace `Cargo.toml`, catalogue (`Feature::FileTranscription`, id
   `file-transcription`, Tools group, enable key `file-transcription.enabled`, on by default),
-  `packaging/PKGBUILD` and `.SRCINFO` (`ffmpeg` in `depends`), `.github/workflows/*` (FFmpeg
-  headers in CI), README feature list, `ToolsSection.qml`
+  `packaging/PKGBUILD` and `.SRCINFO` (`opus` in `depends`), `.github/workflows/*` (libopus in
+  CI), README feature list, `ToolsSection.qml`
 
 **Interfaces:**
 - `decode::to_speech(path: &Path, cancel: &AtomicBool) -> Result<Vec<f32>, DecodeError>`:
-  first audio stream, resampled to 16 kHz mono f32 through FFmpeg's resampler; errors
-  `NoSound`, `Unreadable`, `Cancelled`.
+  the first audio track through symphonia (features `isomp4`, `aac`, `mkv`, `ogg`, `wav`,
+  `mp3`, `flac`, `vorbis`, `alac`, `pcm`), Opus tracks through libopus (the `opus` crate,
+  registered as a symphonia decoder or decoded beside it), downmixed and resampled to 16 kHz mono
+  f32 with rubato; errors `NoSound`, `UnsupportedSound` (HE-AAC, AC-3, DTS and the rest, named
+  in the message), `Unreadable`, `Cancelled`. Context7 for symphonia, opus and rubato first.
 - `subtitles::{srt, vtt, text}(segments: &[Segment { start: Duration, end: Duration, text:
   String }]) -> String`; lines wrapped at 42 characters, two lines at most per cue.
 - `lib::transcribe(path, engine, language, format, progress, cancel) -> Result<PathBuf,
@@ -171,8 +179,10 @@ use"):**
 
 - [ ] **Step 1:** Tests: `srt`/`vtt`/`text` output over sample segments (timestamps
       `00:01:02,500` and `00:01:02.500`, wrapping); the next free file name; decoding a WAV and
-      an MP4 with AAC generated in the test from synthetic tone with FFmpeg's encoder (no file
-      from the network), a file with no audio returns `NoSound`.
+      small MP4/AAC, WebM/Opus and MP3 fixtures made once with the system `ffmpeg` from a
+      synthetic tone and committed under `features/transcription/tests/fixtures/` (a few KB
+      each; `ffmpeg` is a tool for making fixtures, never a runtime dependency); a file with no
+      audio returns `NoSound`.
 - [ ] **Step 2:** Implement; build; transcribe the author's Spanish recordings
       (`~/.cache/kavverna-spike/voice/voz/*.wav`, kept outside the repository) to SRT and check the timestamps against the audio.
 - [ ] **Step 3:** Commit: "Transcribe audio and video files to text or subtitles".

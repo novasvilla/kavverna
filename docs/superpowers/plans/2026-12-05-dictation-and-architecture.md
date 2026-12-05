@@ -64,9 +64,8 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   transcription, and a shortcut guide shown as a centred overlay in the style of Omarchy, opened
   with `Meta+K`.
 - **D16. D-Bus answers stay as they are** for a switched-off or removed utility: no new error.
-- **D17. Plasma's own tools for settings with no D-Bus interface.** The author chose dark mode
-  through `plasma-apply-lookandfeel` (ships with Plasma, nothing to install); night light's
-  configuration goes through `kwriteconfig6` the same way. No other external program.
+- **D17. Dark mode through Plasma's own `plasma-apply-lookandfeel`**, chosen by the author: it
+  ships with Plasma, nothing to install. The one external program Kavverna runs.
 - **D18. The night light button really turns night light on**, even when it was never set up
   (constant 4500 K until switched off, then the earlier settings come back).
 - **D7. The main graphics card**, chosen per machine: NVIDIA here, whatever the main card is
@@ -123,6 +122,11 @@ focus change while it typed, and wrong for `ñ` and accented letters on a Spanis
   currently installed, are downloaded from the GitHub release and verified before anything is
   applied. Releases carry an ed25519 signature made in CI; the public key is built into the app.
   Only a pacman install of Kavverna offers updates; a hand-copied binary does not.
+
+- **C13. Files are decoded in Rust, not through FFmpeg.** symphonia covers MP4/AAC, MKV/WebM,
+  Ogg, MP3, FLAC and WAV; libopus (stable soname for a decade, already on every Plasma system)
+  covers Opus. Linking FFmpeg would tie the whole app's start to FFmpeg's soname on a rolling
+  distribution, dictation included. HE-AAC, AC-3 and DTS are refused with a clear message.
 
 ## Measured so far
 
@@ -387,7 +391,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
-- 2026-12-05 evening: D17 (Plasma's own tools for dark mode and night light) and D18 (night light
+- 2026-12-05 evening: D17 (dark mode through Plasma's own tool) and D18 (night light
   really on); plan `2026-12-05-tools-and-campfire.md` for P4b.4 and T1-T3.
 - 2026-12-05 evening: the author wants the pill's flame to be the logo's campfire in the current
   theme's colours (P4b.4).
