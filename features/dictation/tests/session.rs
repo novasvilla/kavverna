@@ -129,18 +129,70 @@ fn live_passes_settle_what_two_passes_agree_on() {
     dictation.cancel();
 }
 
+/// Each second of audio holds one constant value naming the word spoken in it, so a recognizer
+/// can tell which absolute second it hears whatever window it is handed.
+fn numbered_seconds(count: usize) -> Vec<Vec<f32>> {
+    (0..count).map(|k| vec![(k + 1) as f32 / 100.0; RATE]).collect()
+}
+
+/// Reads back the word of every whole second, writing it in a different case on alternate passes
+/// so no two passes ever agree.
+struct Reader(Calls);
+
+impl Recognizer for Reader {
+    fn transcribe(&mut self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, DictationError> {
+        let mut calls = self.0.0.lock().unwrap();
+        calls.push((audio.len(), prompt.to_owned()));
+        let odd = calls.len() % 2 == 1;
+        Ok(audio
+            .as_chunks::<RATE>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, second)| {
+                let k = (second[0] * 100.0).round() as usize - 1;
+                let word = if odd { format!("W{k}") } else { format!("w{k}") };
+                segment(&word, i as u64 * 1000, (i as u64 + 1) * 1000)
+            })
+            .collect())
+    }
+}
+
 #[test]
 fn the_live_window_stays_bounded() {
-    let (recognizer, calls) = scripted(vec![]);
-    let source = chunks((0..60).map(|_| tone(1.0)).collect());
-    let (dictation, progress) = start(config(Duration::ZERO), source, recognizer);
+    let calls = Calls::default();
+    let source = chunks(numbered_seconds(60));
+    let (dictation, progress) =
+        start(config(Duration::ZERO), source, Box::new(Reader(calls.clone())));
 
-    wait_for(&progress, |_| calls.lengths().len() >= 60);
+    let last = wait_for(&progress, |p| p.tentative.to_lowercase().contains("w59"));
     dictation.cancel();
 
     let lengths = calls.lengths();
     assert_eq!(lengths.len(), 60);
-    assert_eq!(lengths.iter().max(), Some(&400_000));
+    assert!(lengths.iter().all(|length| *length <= 400_000), "{lengths:?}");
+    let mut text = last.settled.to_lowercase();
+    text.push(' ');
+    text.push_str(&last.tentative.to_lowercase());
+    let words: Vec<String> = (0..60).map(|k| format!("w{k}")).collect();
+    assert_eq!(text.split_whitespace().collect::<Vec<_>>(), words);
+}
+
+#[test]
+fn live_words_are_shaped_like_the_final_text() {
+    let (recognizer, _) = scripted(vec![vec![segment(" hola, coma, caverna", 0, 2000)]]);
+    let config = Config {
+        vocabulary: Vocabulary {
+            words: vec![],
+            replacements: vec![("caverna".into(), "Kavverna".into())],
+        },
+        ..config(Duration::ZERO)
+    };
+    let (dictation, progress) = start(config, chunks(vec![tone(3.0)]), recognizer);
+
+    let p = wait_for(&progress, |p| !p.tentative.is_empty());
+    assert_eq!(p.tentative, "hola, Kavverna");
+    dictation.cancel();
 }
 
 #[test]

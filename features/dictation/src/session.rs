@@ -9,6 +9,9 @@ const DRAIN_EVERY: Duration = Duration::from_millis(50);
 /// Shorter than any spoken word, so whatever the recognizer made of it would be invented.
 const SHORTEST_SPEECH: usize = SAMPLE_RATE * 3 / 10;
 const SILENCE_SPAN: usize = SAMPLE_RATE;
+/// Speech this far behind the newest audio has been heard in context; whisper will not reread it
+/// differently once the window has to move past it.
+const FORCED_SETTLE_DEPTH: Duration = Duration::from_secs(5);
 const NANOS_PER_SAMPLE: u64 = 1_000_000_000 / SAMPLE_RATE as u64;
 
 pub struct Config {
@@ -56,6 +59,8 @@ impl Dictation {
             source,
             recognizer,
             prompt: config.vocabulary.prompt(),
+            language: config.language.clone(),
+            vocabulary: config.vocabulary.clone(),
             live_every: config.live_every,
             window: samples_in(config.live_window),
             audio,
@@ -64,8 +69,7 @@ impl Dictation {
             settled_sample: 0,
             settled: String::new(),
             tentative: String::new(),
-            previous: Vec::new(),
-            previous_start: None,
+            latest: None,
         };
         let (stop, stopped) = mpsc::channel();
         let worker = thread::spawn(move || live.run(&stopped, on_progress));
@@ -80,7 +84,7 @@ impl Dictation {
             return Ok(String::new());
         }
         let text = joined(&recognizer.transcribe(&audio, &prompt)?);
-        Ok(vocabulary.correct(&punctuation::apply(&text, &language)))
+        Ok(shaped(&text, &language, &vocabulary))
     }
 
     pub fn cancel(self) {
@@ -101,6 +105,8 @@ struct Live {
     source: Box<dyn AudioSource>,
     recognizer: Box<dyn Recognizer>,
     prompt: String,
+    language: String,
+    vocabulary: Vocabulary,
     live_every: Duration,
     window: usize,
     audio: Vec<f32>,
@@ -110,9 +116,16 @@ struct Live {
     settled_sample: usize,
     settled: String,
     tentative: String,
-    previous: Vec<Segment>,
-    /// Where `previous` was decoded from. Offsets from another start do not line up with it.
-    previous_start: Option<usize>,
+    latest: Option<Pass>,
+}
+
+struct Pass {
+    /// Sample the decoded window began at; segment offsets count from here.
+    start: usize,
+    length: usize,
+    segments: Vec<Segment>,
+    /// Leading segments already moved into the settled text.
+    settled: usize,
 }
 
 impl Live {
@@ -138,38 +151,75 @@ impl Live {
     fn pass(&mut self) -> Result<(), DictationError> {
         self.decoded = self.audio.len();
         self.last_pass = Instant::now();
+        if self.audio.len() - self.settled_sample > self.window {
+            self.force_settle();
+        }
+        // The cap still applies when the last pass had nothing old enough to force-settle.
         let start = self.settled_sample.max(self.audio.len().saturating_sub(self.window));
         let window = &self.audio[start..];
         if !worth_decoding(window) {
             return Ok(());
         }
         let current = self.recognizer.transcribe(window, &self.prompt)?;
-        let previous = if self.previous_start == Some(start) { &self.previous[..] } else { &[] };
+        let previous = match &self.latest {
+            Some(pass) if pass.start == start && pass.settled == 0 => &pass.segments[..],
+            _ => &[],
+        };
         let count = settled_prefix(previous, &current, duration_of(window.len()));
-        self.tentative = joined(&current[count..]);
-        if count == 0 {
-            self.previous = current;
-            self.previous_start = Some(start);
-            return Ok(());
+        let mut pass = Pass { start, length: window.len(), segments: current, settled: 0 };
+        self.settle(&mut pass, count);
+        self.tentative = joined(&pass.segments[pass.settled..]);
+        self.latest = Some(pass);
+        Ok(())
+    }
+
+    /// Settles what the last pass heard well before its end, so the window can move on without
+    /// two passes ever having agreed and without dropping a word.
+    fn force_settle(&mut self) {
+        let Some(mut pass) = self.latest.take() else {
+            return;
+        };
+        let deadline = duration_of(pass.length).saturating_sub(FORCED_SETTLE_DEPTH);
+        let old = pass.segments[pass.settled..].iter().take_while(|s| s.end <= deadline).count();
+        let through = pass.settled + old;
+        self.settle(&mut pass, through);
+        self.latest = Some(pass);
+    }
+
+    fn settle(&mut self, pass: &mut Pass, through: usize) {
+        if through <= pass.settled {
+            return;
         }
-        for segment in &current[..count] {
+        for segment in &pass.segments[pass.settled..through] {
             append(&mut self.settled, segment.text.trim());
         }
-        self.settled_sample = start + samples_in(current[count - 1].end).min(window.len());
-        self.previous.clear();
-        self.previous_start = None;
-        Ok(())
+        let end = samples_in(pass.segments[through - 1].end).min(pass.length);
+        self.settled_sample = self.settled_sample.max(pass.start + end);
+        pass.settled = through;
     }
 
     fn progress(&self) -> Progress {
         let tail = self.audio.len().checked_sub(SILENCE_SPAN).map(|from| &self.audio[from..]);
+        let shape = |text: &str| shaped(text, &self.language, &self.vocabulary);
+        let settled = shape(&self.settled);
+        let mut whole = self.settled.clone();
+        append(&mut whole, &self.tentative);
+        // Shaping both together keeps a command spanning the join reading as it will in the end.
+        let tentative = match shape(&whole).strip_prefix(settled.as_str()) {
+            Some(rest) => rest.trim_start().to_owned(),
+            None => shape(&self.tentative),
+        };
         Progress {
-            settled: self.settled.clone(),
-            tentative: self.tentative.clone(),
+            settled,
+            tentative,
             level: self.source.level(),
             silent: tail.is_some_and(|tail| tail.iter().all(|s| *s == 0.0)),
         }
     }
+}
+
+fn shaped(text: &str, language: &str, vocabulary: &Vocabulary) -> String {
+    vocabulary.correct(&punctuation::apply(text, language))
 }
 
 fn worth_decoding(audio: &[f32]) -> bool {

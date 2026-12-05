@@ -96,19 +96,28 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_arrives_at_the_pace_it_was_spoken() {
+    fn a_recording_arrives_no_faster_than_it_was_spoken() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("speech.wav");
-        write(&path, 16_000, 1, &[16_384; 8_000]);
+        write(&path, 16_000, 1, &[16_384; 16_000]);
+        let opened = Instant::now();
         let mut source = WavSource::open(&path).unwrap();
 
+        let margin = Duration::from_millis(300);
         let mut audio = Vec::new();
-        source.drain(&mut audio).unwrap();
-        assert!(audio.len() < 8_000, "all of it arrived at once");
-
-        std::thread::sleep(Duration::from_millis(600));
-        source.drain(&mut audio).unwrap();
-        assert_eq!(audio, vec![0.5; 8_000]);
+        while audio.len() < 16_000 {
+            assert!(opened.elapsed() < Duration::from_secs(10), "the recording never finished");
+            source.drain(&mut audio).unwrap();
+            let allowed = (opened.elapsed() + margin).as_secs_f64() * 16_000.0;
+            assert!(
+                audio.len() as f64 <= allowed,
+                "{} samples after {:?}",
+                audio.len(),
+                opened.elapsed()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(audio, vec![0.5; 16_000]);
         assert_eq!(source.level(), 0.5);
     }
 
