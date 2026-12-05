@@ -130,9 +130,9 @@ methods keep today's answers (no new error, author's decision), and only route t
 `ShowShortcutGuide` is added with the shortcut guide work (Tools T3), not here, unless that lands
 first.
 
-- [ ] A2.1 `actions.rs` with tests; `shortcuts.rs` dispatches through it; the hand-copied test goes.
-- [ ] A2.2 Tray items through `availability_in`.
-- [ ] A2.3 Tick A2 in the master plan.
+- [x] A2.1 `actions.rs` with tests; `shortcuts.rs` dispatches through it; the hand-copied test goes.
+- [x] A2.2 Tray items through `availability_in`.
+- [x] A2.3 Tick A2 in the master plan.
 
 Tests: `every_action_reads_back_from_its_id`, `the_shortcut_ids_are_the_released_ones`,
 `no_two_actions_ask_for_the_same_key`, `a_removed_utility_registers_no_shortcut`,
