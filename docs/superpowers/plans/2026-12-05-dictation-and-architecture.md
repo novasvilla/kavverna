@@ -246,6 +246,12 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       moves or deletes the other app's file. Runs off the Qt thread with progress for the
       checksum; a mismatch is ignored silently.
 
+- [ ] P3.5 The recommendation uses the compressed turbo where it earns its place (asked by the
+      author, `v0.7.0`): a discrete card with 4 GiB or more gets `turbo`; a discrete card with
+      2 to 4 GiB gets `turbo-q5` (same word error rate as turbo in P0.2, a third of the memory);
+      anything else gets `small`, because `turbo-q5` on the CPU took 8 s per take. Tests pin
+      the three bands and their edges.
+
 ### P4. Dictation in the shell
 
 - [x] P4.1 Shortcut with hold and tap (C3).
@@ -414,6 +420,7 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: dictation in the app built and installed locally (refocus, model downloads over
   HTTPS only with checksum, settings section, pill, Meta+H). P4.5, the by-hand checks, waits
   for the author.
+- 2026-12-05 evening: P3.5, `turbo-q5` recommended for 2-4 GiB cards.
 - 2026-12-05 evening: the author chose to adopt every model found and keep the four; a newer
   whisper.cpp is noted under Next version.
 - 2026-12-05 evening: P3.4, models already on disk in other apps' folders are adopted, not
