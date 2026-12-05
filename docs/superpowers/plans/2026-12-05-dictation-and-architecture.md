@@ -341,7 +341,7 @@ locality). P1 already takes the parts dictation needs.
 
 ## 3b. Tools page additions (D15)
 
-- [ ] T1. Quick toggles (plan: `2026-12-05-tools-and-campfire.md`): dark mode, lock screen, screens off, night light, eject removable
+- [x] T1. Quick toggles (plan: `2026-12-05-tools-and-campfire.md`): dark mode, lock screen, screens off, night light, eject removable
       disks; each a KDE D-Bus call, a row of icon buttons on the Tools page.
 - [ ] T2. Transcribe a file: drop or pick a video or audio file, get plain text or `.srt`/`.vtt`
       with timestamps from the same Whisper engine; decoder chosen within D4 when it is built.

@@ -114,7 +114,9 @@ ColumnLayout {
     ToolsSettings {
         theme: page.theme
         hub: page.hub
+        features: page.features
         shows: page.shows
+        switchedOn: page.switchedOn
         open: page.openSection === "TOOLS"
         onToggled: page.openSection = open ? "" : "TOOLS"
     }

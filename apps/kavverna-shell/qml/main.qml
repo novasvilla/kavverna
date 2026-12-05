@@ -72,7 +72,7 @@ Window {
     readonly property var switchedInSettings: [
         "volume-mixer", "output-switcher", "microphone-tools", "system-monitor",
         "network-monitor", "agent-usage", "keep-awake", "clipboard-auto-clear",
-        "clipboard-transform"
+        "clipboard-transform", "quick-toggles"
     ]
 
     /// Whether a utility has a place on its page. Every switch lives in Settings, and one
@@ -341,6 +341,11 @@ Window {
 
     UpdatesView {
         id: updatesView
+        Component.onCompleted: attach()
+    }
+
+    QuickTogglesView {
+        id: quickToggles
         Component.onCompleted: attach()
     }
 
@@ -779,6 +784,7 @@ Window {
                     shows: root.onPage
                     hub: hub
                     dictation: dictation
+                    toggles: quickToggles
                     visible: !hub.showing_settings && root.page === root.toolsPage
                              && root.pageShown(root.toolsPage)
                     onSettingsWanted: {

@@ -7,15 +7,26 @@ Section {
     id: section
 
     required property var hub
+    required property var features
     required property var shows
+    required property var switchedOn
 
     title: "TOOLS"
-    detail: "When the mouse is nudged and with what"
+    detail: "Quick toggles and the mouse jiggle"
     spacing: section.theme.pad
-    visible: section.shows("mouse-jiggle")
+    visible: ["quick-toggles", "mouse-jiggle"].some((id) => section.shows(id))
+
+    UtilitySwitch {
+        theme: section.theme
+        features: section.features
+        shows: section.shows
+        switchedOn: section.switchedOn
+        feature: "quick-toggles"
+    }
 
     SettingRow {
         theme: section.theme
+        visible: section.shows("mouse-jiggle")
         title: "Mouse jiggle"
         detail: section.hub.jiggle_available ? "" : "Needs KWin fake input"
         enabled: section.hub.jiggle_available

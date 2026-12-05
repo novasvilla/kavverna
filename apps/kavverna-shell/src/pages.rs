@@ -30,7 +30,10 @@ pub const PAGES: [Page; 5] = [
             Feature::Shelf,
         ],
     },
-    Page { name: "tools", needs: &[Feature::MouseJiggle, Feature::Dictation] },
+    Page {
+        name: "tools",
+        needs: &[Feature::QuickToggles, Feature::MouseJiggle, Feature::Dictation],
+    },
 ];
 
 /// Mirrors `onPage` in main.qml, which decides the same per card. These three keep their place
@@ -128,6 +131,7 @@ mod tests {
             Feature::ClipboardAutoClear,
             Feature::ClipboardTransform,
             Feature::MouseJiggle,
+            Feature::QuickToggles,
         ] {
             set_switch(&mut prefs, feature, false);
         }
@@ -146,6 +150,15 @@ mod tests {
         assert!(!shown(&prefs, "tools"));
         set_switch(&mut prefs, Feature::MouseJiggle, true);
         assert!(shown(&prefs, "tools"), "the jiggle switched on brings it back");
+    }
+
+    #[test]
+    fn the_quick_toggles_alone_keep_the_tools_page() {
+        let mut prefs = blank();
+        remove(&mut prefs, Feature::Dictation);
+        assert!(shown(&prefs, "tools"));
+        set_switch(&mut prefs, Feature::QuickToggles, false);
+        assert!(!shown(&prefs, "tools"));
     }
 
     #[test]

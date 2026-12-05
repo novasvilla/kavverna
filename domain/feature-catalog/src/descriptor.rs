@@ -217,6 +217,16 @@ impl Feature {
                 enable_keys: &["dictation.enabled"],
                 switched_on_by_default: true,
             },
+            Self::QuickToggles => Descriptor {
+                title: "Quick toggles",
+                summary: "Dark mode, night light, lock, screens off and eject in one row.",
+                group: Group::Tools,
+                icon: "preferences-desktop-theme-global",
+                energy: EnergyProfile::Idle,
+                readiness: Readiness::Built,
+                enable_keys: &["quick-toggles.enabled"],
+                switched_on_by_default: true,
+            },
             Self::FanControl => Descriptor {
                 title: "Fan control",
                 summary: "Manual speeds and temperature curves with live RPM.",

@@ -10,6 +10,7 @@ ColumnLayout {
     required property var theme
     required property var hub
     required property var dictation
+    required property var toggles
     required property var shows
 
     /// Asks for the jiggle's own group in Settings.
@@ -18,6 +19,13 @@ ColumnLayout {
 
     Layout.fillWidth: true
     spacing: section.theme.pad
+
+    QuickToggles {
+        theme: section.theme
+        hub: section.hub
+        toggles: section.toggles
+        visible: section.shows("quick-toggles")
+    }
 
     SectionLabel {
         theme: section.theme

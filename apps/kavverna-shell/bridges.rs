@@ -50,6 +50,7 @@ mod tests {
                 "mixer_view.rs",
                 "panel.rs",
                 "process_view.rs",
+                "quick_toggles_view.rs",
                 "shelf_view.rs",
                 "updates_view.rs",
                 "vitals_view.rs",

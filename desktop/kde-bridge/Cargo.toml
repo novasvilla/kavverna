@@ -14,5 +14,6 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 synthetic-input.workspace = true
 tokio = { workspace = true, features = ["rt"] }

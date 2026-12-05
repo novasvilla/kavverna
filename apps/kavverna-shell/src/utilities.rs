@@ -6,8 +6,8 @@ use crate::switch::Switch;
 use crate::vitals_state::Sampled;
 use crate::{
     agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
-    dictation_view, mixer_state, mixer_view, process_state, settings, shelf_state, shortcuts, tray,
-    updates_state, vitals_state, vitals_view,
+    dictation_view, mixer_state, mixer_view, process_state, quick_toggles_state, settings,
+    shelf_state, shortcuts, tray, updates_state, vitals_state, vitals_view,
 };
 use feature_catalog::Feature;
 use preferences::Preferences;
@@ -28,6 +28,7 @@ pub struct Wants {
     pub session_watch: bool,
     /// The switch alone; `serve` also asks for a pacman install before anything is checked.
     pub updates: bool,
+    pub quick_toggles: bool,
 }
 
 pub fn wants_in(prefs: &Preferences) -> Wants {
@@ -47,6 +48,7 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
         },
         session_watch: settings::switched_on_in(prefs, Feature::ClipboardAutoClear),
         updates: updates_state::switched_on_in(prefs),
+        quick_toggles: settings::switched_on_in(prefs, Feature::QuickToggles),
     }
 }
 
@@ -81,6 +83,7 @@ pub fn aside(wants: Wants) -> Wants {
         awake: None,
         session_watch: false,
         updates: wants.updates,
+        quick_toggles: false,
     }
 }
 
@@ -128,6 +131,7 @@ pub fn publish_on_open() {
     vitals_view::publish();
     vitals_state::wake();
     agent_usage_state::wake();
+    quick_toggles_state::send(quick_toggles_state::Command::Refresh);
 }
 
 fn spawn_named(name: &str, run: impl FnOnce() + Send + 'static) {
@@ -169,6 +173,8 @@ pub fn serve(bus: tokio::runtime::Handle) {
         let mut folds = Switch::new(|()| process_state::start());
         let mut agents = Switch::new(|()| agent_usage_state::start());
         let mut awake = Switch::new(awake_loop::start);
+        let toggles_bus = bus.clone();
+        let mut quick_toggles = Switch::new(move |()| quick_toggles_state::start(&toggles_bus));
         let mut session_watch = Switch::new(move |()| auto_clear::start(&bus));
         let mut sound = Switch::new(|()| mixer_state::start());
         let mut updates = Switch::new(|()| updates_state::start());
@@ -185,6 +191,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
             awake.follow(wants.awake);
             session_watch.follow(wants.session_watch.then_some(()));
             updates.follow(updates_state::runs(wants.updates, pacman_install).then_some(()));
+            quick_toggles.follow(wants.quick_toggles.then_some(()));
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
             if standing_aside() {
@@ -298,6 +305,7 @@ mod tests {
         prefs.set_bool(Feature::MouseJiggle.describe().enable_keys[0], true);
         let wants = wants_in(&prefs);
         assert!(wants.sound && wants.folds && wants.agents && wants.awake.is_some());
+        assert!(wants.quick_toggles);
 
         let aside = aside(wants);
         assert_eq!(
@@ -310,6 +318,7 @@ mod tests {
                 awake: None,
                 session_watch: false,
                 updates: true,
+                quick_toggles: false,
             }
         );
     }
@@ -329,6 +338,15 @@ mod tests {
         assert!(!standing_aside());
         assert!(!come_back());
         assert!(!come_back());
+    }
+
+    #[test]
+    fn the_quick_toggles_follow_their_switch() {
+        let mut prefs = blank();
+        assert!(wants_in(&prefs).quick_toggles);
+
+        switch_off(&mut prefs, Feature::QuickToggles);
+        assert!(!wants_in(&prefs).quick_toggles);
     }
 
     #[test]

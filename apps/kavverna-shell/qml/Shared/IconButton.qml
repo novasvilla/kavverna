@@ -15,10 +15,13 @@ Pressable {
     property int size: theme.iconMedium
     /// As tall as a PillButton, for one that sits in the same row as a text field or a pill.
     property bool tall: false
+    /// For a button that stands for something on, like dark mode.
+    property bool selected: false
 
     implicitWidth: tall ? theme.buttonHeight : theme.buttonHeightCompact
     implicitHeight: implicitWidth
-    fill: button.down ? button.theme.controlDown : "transparent"
+    fill: button.down ? button.theme.controlDown
+        : button.selected ? button.theme.selected : "transparent"
 
     ToolTip.visible: button.hovered && button.text.length > 0
     ToolTip.text: button.text
@@ -27,7 +30,7 @@ Pressable {
         source: button.source
         implicitWidth: button.size
         implicitHeight: button.size
-        color: button.theme.secondaryText
+        color: button.selected ? button.theme.accent : button.theme.secondaryText
         isMask: true
         opacity: button.enabled ? (button.hovered ? 1 : 0.75) : 0.35
     }

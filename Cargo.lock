@@ -1722,6 +1722,7 @@ version = "0.6.0"
 dependencies = [
  "futures-util",
  "synthetic-input",
+ "tempfile",
  "thiserror 2.0.20",
  "tokio",
  "tracing",

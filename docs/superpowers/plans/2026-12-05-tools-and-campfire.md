@@ -112,12 +112,12 @@ use"):**
 - QML: one row of five `IconButton`s with tooltips (dark mode, night light, lock, screens off,
   eject); dark mode and night light show their state as a selected button.
 
-- [ ] **Step 1:** Tests for the pure parts: the light/dark pair from a sample `kdeglobals`
+- [x] **Step 1:** Tests for the pure parts: the light/dark pair from a sample `kdeglobals`
       (tempdir root), the restore record for night light, the removable filter over sample
       UDisks2 property maps (a USB stick yes, the system NVMe no).
-- [ ] **Step 2:** Implement; build; introspect every D-Bus member used and record it in the
+- [x] **Step 2:** Implement; build; introspect every D-Bus member used and record it in the
       report; no button pressed on the live desktop.
-- [ ] **Step 3:** Commit: "Quick toggles on the Tools page".
+- [x] **Step 3:** Commit: "Quick toggles on the Tools page".
 
 ### Task 3: Shortcut guide (T3)
 

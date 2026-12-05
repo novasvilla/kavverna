@@ -31,6 +31,8 @@ mod panel;
 mod panel_anchor;
 mod process_state;
 mod process_view;
+mod quick_toggles_state;
+mod quick_toggles_view;
 mod remote;
 mod routes;
 mod selftest;
