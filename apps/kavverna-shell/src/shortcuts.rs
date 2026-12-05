@@ -1,6 +1,7 @@
 use crate::actions::{self, Action};
 use crate::settings;
 use kde_bridge::shortcuts::ShortcutEvent;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 const COMPONENT: &str = "kavverna";
@@ -10,6 +11,8 @@ const FRIENDLY: &str = "Kavverna";
 /// process stepping aside for a new version has to stop listening, not only stop answering.
 static SERVING: Mutex<Option<tokio::task::JoinHandle<()>>> = Mutex::new(None);
 static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+/// Set only by a `stand_down` that really stopped a server, so `resume` never serves twice.
+static STOOD_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn serve(runtime: tokio::runtime::Handle) {
     let shortcuts = settings::read(actions::registered_in);
@@ -53,6 +56,7 @@ pub fn stand_down() {
         return;
     };
     task.abort();
+    STOOD_DOWN.store(true, Ordering::SeqCst);
     let shortcuts = settings::read(actions::registered_in);
     let released =
         runtime.block_on(kde_bridge::shortcuts::set_inactive(COMPONENT, FRIENDLY, &shortcuts));
@@ -61,9 +65,26 @@ pub fn stand_down() {
     }
 }
 
-/// Registers again after `stand_down`, which makes the shortcuts active once more.
-pub fn resume() {
-    if let Some(runtime) = RUNTIME.get() {
-        serve(runtime.clone());
+/// Registers again after `stand_down`, which makes the shortcuts active once more. Does nothing
+/// otherwise, since a second server would answer every press twice. True when it served.
+pub fn resume() -> bool {
+    if !STOOD_DOWN.swap(false, Ordering::SeqCst) {
+        return false;
+    }
+    let Some(runtime) = RUNTIME.get() else {
+        return false;
+    };
+    serve(runtime.clone());
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resuming_without_standing_down_serves_nothing() {
+        assert!(!resume());
+        assert!(SERVING.lock().unwrap().is_none());
     }
 }

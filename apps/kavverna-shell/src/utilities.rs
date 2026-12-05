@@ -112,10 +112,14 @@ pub fn stand_aside() -> bool {
     all_stopped(started, *stopped)
 }
 
-pub fn come_back() {
-    ASIDE.store(false, Ordering::SeqCst);
+/// Undoes `stand_aside`, and only that: true when this process had stood aside.
+pub fn come_back() -> bool {
+    if !ASIDE.swap(false, Ordering::SeqCst) {
+        return false;
+    }
     settings::nudge();
     shortcuts::resume();
+    true
 }
 
 /// What the utilities held back while the panel was hidden, pushed in as it shows.
@@ -318,6 +322,13 @@ mod tests {
         assert!(all_stopped(started, started));
         assert!(all_stopped(started, started | Part::Dictation as u8));
         assert!(all_stopped(0, 0));
+    }
+
+    #[test]
+    fn coming_back_without_standing_aside_does_nothing() {
+        assert!(!standing_aside());
+        assert!(!come_back());
+        assert!(!come_back());
     }
 
     #[test]

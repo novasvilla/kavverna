@@ -675,9 +675,12 @@ impl System for Installed {
         }
     }
 
+    /// Only what stepping aside actually took down comes back, or the tray and the shortcuts
+    /// would be served twice.
     fn come_back(&mut self) {
-        utilities::come_back();
-        tray::show();
+        if utilities::come_back() {
+            tray::show();
+        }
     }
 
     fn hand_over_name(&mut self) -> bool {
