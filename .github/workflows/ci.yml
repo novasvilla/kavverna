@@ -22,7 +22,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             libpipewire-0.3-dev libspa-0.2-dev libudev-dev libwayland-dev \
-            libsqlite3-dev libclang-dev pkg-config
+            libsqlite3-dev libclang-dev pkg-config \
+            cmake libvulkan-dev spirv-headers glslc
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -54,7 +55,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed \
             git rust qt6-base qt6-declarative layer-shell-qt kirigami \
-            pipewire libpipewire clang pkgconf sqlite sudo
+            pipewire libpipewire clang pkgconf sqlite sudo \
+            cmake vulkan-headers spirv-headers shaderc vulkan-icd-loader
 
       - uses: actions/checkout@v5
 

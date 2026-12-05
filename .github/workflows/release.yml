@@ -18,7 +18,8 @@ jobs:
       - name: Install what the tests link against
         run: |
           pacman -Syu --noconfirm --needed \
-            git rust clang pkgconf sudo libpipewire sqlite
+            git rust clang pkgconf sudo libpipewire sqlite \
+            cmake vulkan-headers spirv-headers shaderc vulkan-icd-loader
 
       - uses: actions/checkout@v5
 
