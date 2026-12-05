@@ -47,28 +47,6 @@ trait KGlobalAccel {
     fn get_component(&self, unique_name: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
 }
 
-#[zbus::proxy(
-    interface = "org.kde.kglobalaccel.Component",
-    default_service = "org.kde.kglobalaccel"
-)]
-trait Component {
-    #[zbus(signal, name = "globalShortcutPressed")]
-    fn global_shortcut_pressed(
-        &self,
-        component: String,
-        action: String,
-        timestamp: i64,
-    ) -> zbus::Result<()>;
-
-    #[zbus(signal, name = "globalShortcutReleased")]
-    fn global_shortcut_released(
-        &self,
-        component: String,
-        action: String,
-        timestamp: i64,
-    ) -> zbus::Result<()>;
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortcutEvent {
     Pressed(String),
@@ -107,22 +85,32 @@ pub async fn serve(
     }
 
     let path = accel.get_component(component).await?;
-    let component = ComponentProxy::builder(&connection).path(path)?.build().await?;
-    // Auto-repeat arrives as globalShortcutRepeated, which is left unsubscribed so a held key
-    // reports exactly one press and one release.
-    let pressed = component.receive_global_shortcut_pressed().await?.map(|signal| {
-        signal.args().ok().map(|args| ShortcutEvent::Pressed(args.action.to_string()))
-    });
-    let released = component.receive_global_shortcut_released().await?.map(|signal| {
-        signal.args().ok().map(|args| ShortcutEvent::Released(args.action.to_string()))
-    });
-    let mut signals = futures_util::stream::select(pressed, released);
+    // One stream for both signals: two merged streams can hand a buffered release over before
+    // its press, which reads as a key released and then held forever.
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.kde.kglobalaccel")?
+        .interface("org.kde.kglobalaccel.Component")?
+        .path(path)?
+        .build();
+    let mut signals = zbus::MessageStream::for_match_rule(rule, &connection, None).await?;
 
-    while let Some(event) = signals.next().await {
-        let Some(event) = event else {
+    while let Some(message) = signals.next().await {
+        let Ok(message) = message else {
             continue;
         };
-        if events.send(event).is_err() {
+        let header = message.header();
+        // Auto-repeat arrives as globalShortcutRepeated and is dropped here, so a held key
+        // reports exactly one press and one release.
+        let wrap = match header.member().map(|member| member.as_str()) {
+            Some("globalShortcutPressed") => ShortcutEvent::Pressed,
+            Some("globalShortcutReleased") => ShortcutEvent::Released,
+            _ => continue,
+        };
+        let Ok((_, action, _)) = message.body().deserialize::<(String, String, i64)>() else {
+            continue;
+        };
+        if events.send(wrap(action)).is_err() {
             return Ok(());
         }
     }
