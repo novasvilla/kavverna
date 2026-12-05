@@ -100,12 +100,57 @@ jobs:
             sha256sum "$file" > "$file.sha256"
           done
 
+      # The trusted comment names the release so an older package cannot pose as a newer one;
+      # updates refuse any other comment.
+      # The secret is written by printf, a builtin, so it never appears in a process's arguments.
+      - name: Sign the packages
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          pacman -S --noconfirm --needed minisign
+          key="$RUNNER_TEMP/minisign.key"
+          (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
+          for file in dist/*.pkg.tar.zst; do
+            minisign -S -s "$key" -m "$file" -t "kavverna ${TAG#v} x86_64"
+          done
+
+      - name: Forget the signing key
+        if: always()
+        run: |
+          key="$RUNNER_TEMP/minisign.key"
+          if [ -e "$key" ]; then shred -u "$key"; fi
+
+      # Checked against the committed public key, so a secret that drifted from it fails the
+      # release rather than every update.
+      - name: The signatures must verify
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          for file in dist/*.pkg.tar.zst; do
+            minisign -V -p packaging/kavverna.pub -m "$file"
+            comment=$(sed -n 3p "$file.minisig")
+            if [ "$comment" != "trusted comment: kavverna ${TAG#v} x86_64" ]; then
+              echo "$file.minisig carries '$comment'"
+              exit 1
+            fi
+            # The app verifies as a stream, which only the prehashed ED form allows.
+            algorithm=$(sed -n 2p "$file.minisig" | base64 -d | head -c 2)
+            if [ "$algorithm" != "ED" ]; then
+              echo "$file.minisig is not a prehashed signature"
+              exit 1
+            fi
+          done
+
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.tar.gz
             dist/*.pkg.tar.zst
             dist/*.sha256
+            dist/*.minisig
           generate_release_notes: true
           body: |
             Built on Arch with Qt 6 for KDE Plasma 6 on Wayland. See CHANGELOG.md for what

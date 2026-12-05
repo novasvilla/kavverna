@@ -668,6 +668,20 @@ mod tests {
         assert_eq!(signed_for.chars().count(), 64);
     }
 
+    /// The comment and the `.pub` file in the shape release.yml and packaging/kavverna.pub use.
+    #[test]
+    fn a_package_signed_the_way_the_release_job_signs_it_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let package = dir.path().join("kavverna-0.9.1-1-x86_64.pkg.tar.zst");
+        let signature = dir.path().join("kavverna-0.9.1-1-x86_64.pkg.tar.zst.minisig");
+        fs::write(&package, b"package").unwrap();
+        fs::write(&signature, signer.sign_as("kavverna 0.9.1 x86_64", b"package")).unwrap();
+        let pub_file = signer.0.pk.to_box().unwrap().into_string();
+
+        assert!(verify(&package, &signature, version("0.9.1"), &pub_file).is_ok());
+    }
+
     #[test]
     fn a_package_and_signature_can_be_checked_again_from_their_paths() {
         let cache = tempfile::tempdir().unwrap();
