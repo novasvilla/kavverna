@@ -3,6 +3,18 @@
 Versions are `major.minor.fix.build`. The first three are the release; the fourth is the
 build that produced the binary, stamped by CI and zero for anything built by hand.
 
+## Unreleased
+
+### Changed
+
+- **The pointer nudge no longer needs ydotool.** It moves the pointer and presses keys through
+  KWin's fake input, which the desktop file now declares, so there is no daemon to run and no
+  `input` group to join. ydotool left the optional dependencies, and `--selftest` checks for
+  KWin's fake input instead of ydotool's socket.
+- **Building needs whisper.cpp's Vulkan tools:** cmake, the Vulkan and SPIR-V headers and
+  `glslc`. Speech recognition for dictation is being built on whisper.cpp, and the package now
+  depends on the Vulkan loader for it.
+
 ## 0.6.0
 
 ### Added

@@ -90,9 +90,11 @@ found by looking at the text, which will occasionally promote a string somebody 
 must own the output's input region, which consumes the click. Dismiss-then-click becomes two
 clicks, and there is no way around it with the protocols here.
 
-**Pasting into the application you came from.** ydotool injects kernel keycodes, so it depends
-on the keyboard layout, and its daemon needs `input` group membership, which makes every input
-device readable by any process running as you. That cost is why nothing here requires it yet.
+**Pasting into the application you came from.** Choosing an entry puts it back on the clipboard
+and gets the panel out of the way; the paste itself is still your keystroke. KWin's fake input,
+`org_kde_kwin_fake_input`, can send that keystroke through the compositor with no daemon and no
+`input` group, and the pointer nudge already uses it, but the history does not paste through it
+yet.
 
 **Restoring the clipboard after a temporary write.** Taking the selection destroys the previous
 owner's offer permanently, so only bytes drained beforehand can be replayed. Any lazily rendered
