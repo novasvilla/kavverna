@@ -47,13 +47,13 @@ impl Drop for Running {
 /// What one utility is running for. `W` is what it was started with: a change to it restarts
 /// the utility, `None` stops it.
 pub struct Switch<W> {
-    start: fn(W) -> Option<Running>,
+    start: Box<dyn Fn(W) -> Option<Running> + Send>,
     running: Option<(W, Running)>,
 }
 
 impl<W: Copy + PartialEq> Switch<W> {
-    pub fn new(start: fn(W) -> Option<Running>) -> Self {
-        Self { start, running: None }
+    pub fn new(start: impl Fn(W) -> Option<Running> + Send + 'static) -> Self {
+        Self { start: Box::new(start), running: None }
     }
 
     pub fn follow(&mut self, wanted: Option<W>) {

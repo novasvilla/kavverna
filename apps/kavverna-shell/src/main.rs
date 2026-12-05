@@ -112,10 +112,6 @@ fn main() {
     // in its own right, and the rest are filtered inside against what is installed.
     shortcuts::serve(bus.handle().clone());
 
-    if settings::is_installed(Feature::ClipboardAutoClear) {
-        auto_clear::serve(bus.handle().clone());
-    }
-
     tray::show();
     if settings::any_installed(&clipboard) {
         std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
@@ -126,7 +122,7 @@ fn main() {
     if settings::is_installed(Feature::Shelf) {
         shelf_state::prepare();
     }
-    utilities::serve();
+    utilities::serve(bus.handle().clone());
 
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();

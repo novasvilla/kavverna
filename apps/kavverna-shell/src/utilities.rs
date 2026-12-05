@@ -3,7 +3,7 @@
 use crate::awake_loop::{self, AwakeWants};
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
-use crate::{agent_usage_state, mixer_state, process_state, settings, vitals_state};
+use crate::{agent_usage_state, auto_clear, mixer_state, process_state, settings, vitals_state};
 use feature_catalog::Feature;
 use preferences::Preferences;
 
@@ -16,6 +16,8 @@ pub struct Wants {
     pub folds: bool,
     pub agents: bool,
     pub awake: Option<AwakeWants>,
+    /// Watches suspend and the screen lock for auto clear, on a bus connection of its own.
+    pub session_watch: bool,
 }
 
 pub fn wants_in(prefs: &Preferences) -> Wants {
@@ -33,17 +35,19 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
             let jiggle = settings::switched_on_in(prefs, Feature::MouseJiggle);
             (keep_awake || jiggle).then_some(AwakeWants { keep_awake })
         },
+        session_watch: settings::switched_on_in(prefs, Feature::ClipboardAutoClear),
     }
 }
 
 /// Starts what is switched on, then follows every settings write on a thread of its own, so a
 /// utility that takes a while to stop holds up nobody but this thread.
-pub fn serve() {
-    let spawned = std::thread::Builder::new().name("kavverna-switch".to_owned()).spawn(|| {
+pub fn serve(bus: tokio::runtime::Handle) {
+    let spawned = std::thread::Builder::new().name("kavverna-switch".to_owned()).spawn(move || {
         let mut vitals = Switch::new(vitals_state::start);
         let mut folds = Switch::new(|()| process_state::start());
         let mut agents = Switch::new(|()| agent_usage_state::start());
         let mut awake = Switch::new(awake_loop::start);
+        let mut session_watch = Switch::new(move |()| auto_clear::start(&bus));
         let mut sound = Switch::new(|()| mixer_state::start());
         let mut seen = settings::generation();
         loop {
@@ -54,6 +58,7 @@ pub fn serve() {
             folds.follow(wants.folds.then_some(()));
             agents.follow(wants.agents.then_some(()));
             awake.follow(wants.awake);
+            session_watch.follow(wants.session_watch.then_some(()));
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
             seen = settings::wait_for_change(seen);

@@ -252,7 +252,8 @@ struct Switches {
 }
 
 fn switches_in(prefs: &Preferences) -> Switches {
-    let clearing = settings::is_installed_in(prefs, Feature::ClipboardAutoClear);
+    // Auto clear's own switch is the master over its three settings.
+    let clearing = settings::switched_on_in(prefs, Feature::ClipboardAutoClear);
     let seconds =
         prefs.integer(settings::CLEAR_AFTER_SECONDS, settings::CLEAR_AFTER_SECONDS_DEFAULT);
 
@@ -271,8 +272,7 @@ fn switches_in(prefs: &Preferences) -> Switches {
 /// the history switched off. With it off nothing is read: the compositor still reports that a
 /// copy happened, which is all the timer needs.
 ///
-/// Transform has no switch of its own, its buttons being the switch, so being installed is
-/// enough. It reads the selection only when a button asks, and keeps nothing.
+/// Transform reads the selection only when a button asks, and keeps nothing.
 fn wanted_in(prefs: &Preferences) -> bool {
     let on = switches_in(prefs);
     on.keep_history
@@ -280,7 +280,7 @@ fn wanted_in(prefs: &Preferences) -> bool {
         || on.clear_on_suspend
         || on.clear_on_screen_lock
         || on.clear_after.is_some()
-        || settings::is_installed_in(prefs, Feature::ClipboardTransform)
+        || settings::switched_on_in(prefs, Feature::ClipboardTransform)
 }
 
 /// Starts and stops with the setting, so switching it off really does unbind the device.
@@ -409,8 +409,8 @@ mod tests {
         prefs.set_bool(&feature.availability_key(), false);
     }
 
-    /// Transform arrives installed and needs no switch, so a fresh install holds the
-    /// connection for it. The cases about the other features take it away first.
+    /// Transform arrives installed and switched on, so a fresh install holds the connection for
+    /// it. The cases about the other features take it away first.
     fn without_transform() -> Preferences {
         let mut prefs = blank();
         removed(&mut prefs, Feature::ClipboardTransform);
@@ -554,6 +554,38 @@ mod tests {
 
         assert!(!wanted_in(&prefs));
         assert_eq!(settings_in(&prefs).clear_after, None);
+    }
+
+    #[test]
+    fn transform_switched_off_lets_the_connection_go() {
+        let mut prefs = blank();
+        for feature in [Feature::ClipboardHistory, Feature::CleanUrl, Feature::ClipboardAutoClear] {
+            removed(&mut prefs, feature);
+        }
+        assert!(wanted_in(&prefs));
+
+        prefs.set_bool(Feature::ClipboardTransform.describe().enable_keys[0], false);
+
+        assert!(!wanted_in(&prefs));
+    }
+
+    #[test]
+    fn auto_clear_off_drops_the_session_watch_and_its_timers() {
+        let mut prefs = without_transform();
+        prefs.set_integer(settings::CLEAR_AFTER_SECONDS, 30);
+        prefs.set_bool(settings::CLEAR_ON_SUSPEND, true);
+        prefs.set_bool(settings::CLEAR_ON_SCREEN_LOCK, true);
+        assert!(crate::utilities::wants_in(&prefs).session_watch);
+        assert!(wanted_in(&prefs));
+
+        prefs.set_bool(Feature::ClipboardAutoClear.describe().enable_keys[0], false);
+
+        assert!(!crate::utilities::wants_in(&prefs).session_watch);
+        assert!(!wanted_in(&prefs), "its three settings hold nothing open");
+        let applied = settings_in(&prefs);
+        assert_eq!(applied.clear_after, None);
+        let on = switches_in(&prefs);
+        assert!(!on.clear_on_suspend && !on.clear_on_screen_lock);
     }
 
     /// Removing a feature never writes its switch, so putting it back restores what it was.
