@@ -14,7 +14,7 @@ use crate::{DictationError, Recognizer, Segment};
 
 const SAMPLE_RATE: usize = 16_000;
 const SAMPLES_PER_CENTISECOND: usize = SAMPLE_RATE / 100;
-/// whisper.cpp returns nothing for input under a second, so shorter audio is padded with silence.
+/// Newer whisper.cpp releases return nothing for input under a second, so shorter audio is padded.
 const SHORTEST: usize = SAMPLE_RATE;
 /// Silence between speech stretches once VAD has cut the pauses out, as whisper.cpp itself uses.
 const GAP: usize = SAMPLE_RATE / 10;

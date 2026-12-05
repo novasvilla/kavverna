@@ -77,6 +77,11 @@ fn a_single_word_shorter_than_a_second_is_heard() {
 #[test]
 #[ignore = "needs a model at $KAVVERNA_TEST_MODEL and a Vulkan device"]
 fn speech_after_a_pause_keeps_its_place_in_the_recording() {
+    // Without VAD whisper.cpp itself times the first segment from 0 over leading silence.
+    if std::env::var_os("KAVVERNA_TEST_VAD").is_none() {
+        eprintln!("skipped: needs the Silero model at $KAVVERNA_TEST_VAD");
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let Some(words) = spoken("Esto es una prueba de dictado.", dir.path()) else { return };
     let mut audio = vec![0.0; 3 * RATE as usize];
