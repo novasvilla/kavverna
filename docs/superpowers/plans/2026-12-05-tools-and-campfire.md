@@ -173,6 +173,6 @@ use"):**
       `00:01:02,500` and `00:01:02.500`, wrapping); the next free file name; decoding a WAV and
       an MP4 with AAC generated in the test from synthetic tone with FFmpeg's encoder (no file
       from the network), a file with no audio returns `NoSound`.
-- [ ] **Step 2:** Implement; build; transcribe a short Spanish recording from the spike
-      (`~/.cache/kavverna-spike`) to SRT and check the timestamps against the audio.
+- [ ] **Step 2:** Implement; build; transcribe the author's Spanish recordings
+      (`~/.cache/kavverna-spike/voice/voz/*.wav`, kept outside the repository) to SRT and check the timestamps against the audio.
 - [ ] **Step 3:** Commit: "Transcribe audio and video files to text or subtitles".
