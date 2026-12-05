@@ -59,12 +59,12 @@ Interfaces:
   loop, clears its statics and publishes empty. Mixer `COMMANDS` and `command::COMMANDS` become
   `Mutex<Option<_>>`; the keep-awake restore runs once per process (`static RESTORED: AtomicBool`).
 
-- [ ] A3.1 Catalogue defaults with a test pinning all of them; `switched_on_in` used by dictation's
+- [x] A3.1 Catalogue defaults with a test pinning all of them; `switched_on_in` used by dictation's
       and the clipboard's existing checks. No behaviour change.
-- [ ] A3.2 `switch.rs`, `wait_for_change`, `utilities.rs`, first consumer agent usage
+- [x] A3.2 `switch.rs`, `wait_for_change`, `utilities.rs`, first consumer agent usage
       (`kavverna-agents`, `kavverna-switch`); `main.rs` calls `utilities::serve`.
-- [ ] A3.3 Vitals (`kavverna-vitals`) and process folds (`kavverna-procs`).
-- [ ] A3.4 Mixer (`kavverna-mixer`).
+- [x] A3.3 Vitals (`kavverna-vitals`) and process folds (`kavverna-procs`).
+- [x] A3.4 Mixer (`kavverna-mixer`).
 - [ ] A3.5 Awake loop (`kavverna-awake`): channel per start, `KeepAwake` as `Option`, tray resets
       on stop.
 - [ ] A3.6 Auto-clear session watch (abort in `stop`) and transform joining `wanted_in`.
