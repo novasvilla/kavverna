@@ -10,6 +10,8 @@ pub struct Engine {
     loader: Loader,
     idle: Duration,
     held: Option<(Box<dyn Recognizer>, Instant)>,
+    /// A second model loaded while the first is out would hold two on the card.
+    lent: bool,
 }
 
 impl Engine {
@@ -19,18 +21,27 @@ impl Engine {
         loader: impl Fn() -> Result<Box<dyn Recognizer>, DictationError> + Send + 'static,
         idle: Duration,
     ) -> Engine {
-        Engine { loader: Box::new(loader), idle, held: None }
+        Engine { loader: Box::new(loader), idle, held: None, lent: false }
     }
 
+    /// `Busy` while the recognizer taken last has not been given back.
     pub fn take(&mut self) -> Result<Box<dyn Recognizer>, DictationError> {
-        match self.held.take() {
-            Some((recognizer, _)) => Ok(recognizer),
-            None => (self.loader)(),
+        if self.lent {
+            return Err(DictationError::Busy);
         }
+        let recognizer = match self.held.take() {
+            Some((recognizer, _)) => recognizer,
+            None => (self.loader)()?,
+        };
+        self.lent = true;
+        Ok(recognizer)
     }
 
-    pub fn give_back(&mut self, recognizer: Box<dyn Recognizer>, now: Instant) {
-        self.held = Some((recognizer, now));
+    /// Takes what `Dictation::finish` or `cancel` returned; `None`, a lost recognizer, means the
+    /// next `take` loads a new one.
+    pub fn give_back(&mut self, recognizer: Option<Box<dyn Recognizer>>, now: Instant) {
+        self.lent = false;
+        self.held = recognizer.map(|recognizer| (recognizer, now));
     }
 
     pub fn unload_if_idle(&mut self, now: Instant) -> bool {
@@ -76,7 +87,7 @@ mod tests {
     fn a_recognizer_given_back_is_not_loaded_again() {
         let (mut engine, loads) = counting();
         let recognizer = engine.take().unwrap();
-        engine.give_back(recognizer, Instant::now());
+        engine.give_back(Some(recognizer), Instant::now());
         engine.take().unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 1);
     }
@@ -86,10 +97,45 @@ mod tests {
         let (mut engine, loads) = counting();
         let returned = Instant::now();
         let recognizer = engine.take().unwrap();
-        engine.give_back(recognizer, returned);
+        engine.give_back(Some(recognizer), returned);
         assert!(engine.unload_if_idle(returned + Engine::IDLE));
         engine.take().unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_second_take_while_the_first_is_out_is_refused() {
+        let (mut engine, loads) = counting();
+        let recognizer = engine.take().unwrap();
+        assert!(matches!(engine.take(), Err(DictationError::Busy)));
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        engine.give_back(Some(recognizer), Instant::now());
+        engine.take().unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_lost_recognizer_is_loaded_again() {
+        let (mut engine, loads) = counting();
+        engine.take().unwrap();
+        engine.give_back(None, Instant::now());
+        engine.take().unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_failed_load_does_not_leave_the_engine_busy() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&attempts);
+        let mut engine = Engine::new(
+            move || match counter.fetch_add(1, Ordering::SeqCst) {
+                0 => Err(DictationError::Recognizer("no model".into())),
+                _ => Ok(Box::new(Silent) as Box<dyn Recognizer>),
+            },
+            Engine::IDLE,
+        );
+        assert!(matches!(engine.take(), Err(DictationError::Recognizer(_))));
+        engine.take().unwrap();
     }
 
     #[test]
@@ -97,7 +143,7 @@ mod tests {
         let (mut engine, loads) = counting();
         let returned = Instant::now();
         let recognizer = engine.take().unwrap();
-        engine.give_back(recognizer, returned);
+        engine.give_back(Some(recognizer), returned);
         assert!(!engine.unload_if_idle(returned + Engine::IDLE - Duration::from_secs(1)));
         engine.take().unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 1);

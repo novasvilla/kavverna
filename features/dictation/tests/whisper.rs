@@ -10,13 +10,10 @@ use dictation::{DictationError, Recognizer, WhisperRecognizer, cards, main_devic
 const RATE: u32 = 16_000;
 
 /// espeak-ng writes at its own rate; linear interpolation down to 16 kHz is enough for a test.
-fn spoken(text: &str, dir: &Path) -> Option<Vec<f32>> {
+fn spoken(text: &str, dir: &Path) -> Vec<f32> {
     let wav = dir.join("spoken.wav");
     let made = Command::new("espeak-ng").args(["-v", "es", "-w"]).arg(&wav).arg(text).status();
-    if !made.is_ok_and(|status| status.success()) {
-        eprintln!("skipped: espeak-ng is not installed");
-        return None;
-    }
+    assert!(made.is_ok_and(|status| status.success()), "espeak-ng could not speak {text:?}");
     let mut reader = hound::WavReader::open(&wav).unwrap();
     let spec = reader.spec();
     assert_eq!(spec.channels, 1);
@@ -24,17 +21,15 @@ fn spoken(text: &str, dir: &Path) -> Option<Vec<f32>> {
         reader.samples::<i16>().map(|s| f32::from(s.unwrap()) / f32::from(i16::MAX)).collect();
     let step = f64::from(spec.sample_rate) / f64::from(RATE);
     let length = (samples.len() as f64 / step) as usize;
-    Some(
-        (0..length)
-            .map(|i| {
-                let at = i as f64 * step;
-                let below = at as usize;
-                let above = (below + 1).min(samples.len() - 1);
-                let weight = (at - below as f64) as f32;
-                samples[below] * (1.0 - weight) + samples[above] * weight
-            })
-            .collect(),
-    )
+    (0..length)
+        .map(|i| {
+            let at = i as f64 * step;
+            let below = at as usize;
+            let above = (below + 1).min(samples.len() - 1);
+            let weight = (at - below as f64) as f32;
+            samples[below] * (1.0 - weight) + samples[above] * weight
+        })
+        .collect()
 }
 
 fn recognizer() -> WhisperRecognizer {
@@ -49,33 +44,31 @@ fn recognizer() -> WhisperRecognizer {
     WhisperRecognizer::load(&model, vad.as_deref(), device, "es").unwrap()
 }
 
-fn transcribed(text: &str) -> Option<String> {
+fn transcribed(text: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let audio = spoken(text, dir.path())?;
+    let audio = spoken(text, dir.path());
     let segments = recognizer().transcribe(&audio, "").unwrap();
     let heard: String = segments.iter().map(|s| s.text.as_str()).collect();
     eprintln!("heard: {heard:?} in {segments:?}");
-    Some(heard.to_lowercase())
+    heard.to_lowercase()
 }
 
 #[test]
-#[ignore = "needs a model at $KAVVERNA_TEST_MODEL and a Vulkan device"]
+#[ignore = "needs a model at $KAVVERNA_TEST_MODEL, a Vulkan device and espeak-ng"]
 fn spanish_speech_comes_back_as_text() {
-    if let Some(heard) = transcribed("Hola, esto es una prueba de dictado.") {
-        assert!(heard.contains("prueba de dictado"), "{heard}");
-    }
+    let heard = transcribed("Hola, esto es una prueba de dictado.");
+    assert!(heard.contains("prueba de dictado"), "{heard}");
 }
 
 #[test]
-#[ignore = "needs a model at $KAVVERNA_TEST_MODEL and a Vulkan device"]
+#[ignore = "needs a model at $KAVVERNA_TEST_MODEL, a Vulkan device and espeak-ng"]
 fn a_single_word_shorter_than_a_second_is_heard() {
-    if let Some(heard) = transcribed("Hola") {
-        assert!(heard.contains("hola"), "{heard}");
-    }
+    let heard = transcribed("Hola");
+    assert!(heard.contains("hola"), "{heard}");
 }
 
 #[test]
-#[ignore = "needs a model at $KAVVERNA_TEST_MODEL and a Vulkan device"]
+#[ignore = "needs a model at $KAVVERNA_TEST_MODEL, a Vulkan device and espeak-ng"]
 fn speech_after_a_pause_keeps_its_place_in_the_recording() {
     // Without VAD whisper.cpp itself times the first segment from 0 over leading silence.
     if std::env::var_os("KAVVERNA_TEST_VAD").is_none() {
@@ -83,7 +76,7 @@ fn speech_after_a_pause_keeps_its_place_in_the_recording() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let Some(words) = spoken("Esto es una prueba de dictado.", dir.path()) else { return };
+    let words = spoken("Esto es una prueba de dictado.", dir.path());
     let mut audio = vec![0.0; 3 * RATE as usize];
     audio.extend(words);
     let segments = recognizer().transcribe(&audio, "").unwrap();
@@ -92,13 +85,14 @@ fn speech_after_a_pause_keeps_its_place_in_the_recording() {
 }
 
 #[test]
-#[ignore = "needs a model at $KAVVERNA_TEST_MODEL and a Vulkan device"]
+#[ignore = "needs a model at $KAVVERNA_TEST_MODEL, a Vulkan device and espeak-ng"]
 fn raising_the_flag_from_another_thread_stops_decoding() {
     let dir = tempfile::tempdir().unwrap();
-    let Some(words) = spoken("Hola, esto es una prueba de dictado.", dir.path()) else { return };
+    let words = spoken("Hola, esto es una prueba de dictado.", dir.path());
     let audio: Vec<f32> = words.iter().copied().cycle().take(180 * RATE as usize).collect();
     let flag = Arc::new(AtomicBool::new(false));
-    let mut recognizer = recognizer().abort_on(Arc::clone(&flag));
+    let mut recognizer = recognizer();
+    recognizer.abort_on(Arc::clone(&flag));
     recognizer.transcribe(&audio, "").unwrap();
 
     let began = Instant::now();

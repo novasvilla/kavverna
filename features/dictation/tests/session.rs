@@ -3,6 +3,7 @@ use dictation::{
     Vocabulary,
 };
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -99,8 +100,7 @@ fn start(
     let (sender, progress) = mpsc::channel();
     let dictation = Dictation::start(config, source, recognizer, move |p| {
         let _ = sender.send(p);
-    })
-    .unwrap();
+    });
     (dictation, progress)
 }
 
@@ -317,7 +317,144 @@ fn an_engine_loads_once_across_two_dictations() {
         let (dictation, _progress) = start(config(NEVER), chunks(vec![tone(2.0)]), recognizer);
         let (text, recognizer) = dictation.finish();
         text.unwrap();
-        engine.give_back(recognizer.unwrap(), Instant::now());
+        engine.give_back(recognizer, Instant::now());
     }
     assert_eq!(*loads.lock().unwrap(), 1);
+}
+
+#[test]
+fn words_force_settled_before_a_silence_are_not_also_shown_as_tentative() {
+    let (recognizer, _) = scripted(vec![vec![segment(" hola", 0, 4000)]]);
+    let mut first = tone(5.0);
+    first.extend(vec![0.0; 21 * RATE]);
+    let source = chunks(vec![first, vec![0.0; RATE]]);
+    let (dictation, progress) = start(config(Duration::ZERO), source, recognizer);
+
+    let p = wait_for(&progress, |p| !p.settled.is_empty());
+    assert_eq!(p.settled, "hola");
+    assert_eq!(p.tentative, "");
+    dictation.cancel();
+}
+
+/// Hands over 50 ms on every drain, forever, as a working microphone does.
+struct Steady;
+
+impl AudioSource for Steady {
+    fn drain(&mut self, into: &mut Vec<f32>) -> Result<(), DictationError> {
+        into.extend(tone(0.05));
+        Ok(())
+    }
+
+    fn level(&self) -> f32 {
+        0.5
+    }
+}
+
+#[test]
+fn a_source_that_stops_delivering_reads_as_stalled() {
+    let (recognizer, _) = scripted(vec![]);
+    let (dictation, progress) = start(config(NEVER), chunks(vec![tone(1.0)]), recognizer);
+    let p = wait_for(&progress, |p| p.since_audio >= Duration::from_millis(300));
+    assert!(!p.silent, "a stall is not the noise gate's silence");
+    dictation.cancel();
+
+    let (recognizer, _) = scripted(vec![]);
+    let (dictation, progress) = start(config(NEVER), Box::new(Steady), recognizer);
+    for _ in 0..10 {
+        let p = progress.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(p.since_audio < Duration::from_millis(250), "{:?}", p.since_audio);
+    }
+    dictation.cancel();
+}
+
+/// Holds its first pass until the session raises the abort flag, as a long whisper pass would.
+struct Slow {
+    abort: Arc<AtomicBool>,
+    held: bool,
+    entered: mpsc::Sender<()>,
+    dropped: Arc<AtomicBool>,
+}
+
+impl Recognizer for Slow {
+    fn abort_on(&mut self, flag: Arc<AtomicBool>) {
+        self.abort = flag;
+    }
+
+    fn transcribe(&mut self, _: &[f32], _: &str) -> Result<Vec<Segment>, DictationError> {
+        if self.abort.load(Ordering::Relaxed) {
+            return Err(DictationError::Aborted);
+        }
+        if !self.held {
+            return Ok(vec![segment(" oído", 0, 1000)]);
+        }
+        self.held = false;
+        let _ = self.entered.send(());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.abort.load(Ordering::Relaxed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(DictationError::Aborted)
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+/// A dictation whose worker is inside a pass that only an abort ends.
+fn in_a_long_pass() -> (Dictation, Arc<AtomicBool>) {
+    let (entered, reached) = mpsc::channel();
+    let dropped = Arc::new(AtomicBool::new(false));
+    let slow = Slow { abort: Arc::default(), held: true, entered, dropped: Arc::clone(&dropped) };
+    let (dictation, _progress) =
+        start(config(Duration::ZERO), chunks(vec![tone(2.0)]), Box::new(slow));
+    reached.recv_timeout(Duration::from_secs(30)).expect("no live pass ran");
+    (dictation, dropped)
+}
+
+#[test]
+fn cancel_stops_a_long_pass_and_the_next_dictation_is_not_aborted() {
+    let (dictation, _) = in_a_long_pass();
+    let began = Instant::now();
+    let mut recognizer = dictation.cancel().expect("handed back");
+    assert!(began.elapsed() < Duration::from_secs(2), "cancel waited {:?}", began.elapsed());
+
+    let direct = recognizer.transcribe(&tone(1.0), "");
+    assert!(direct.is_ok(), "the flag was left raised: {direct:?}");
+
+    let (next, _progress) = start(config(NEVER), chunks(vec![tone(2.0)]), recognizer);
+    assert_eq!(next.finish().0.unwrap(), "oído");
+}
+
+#[test]
+fn dropping_a_dictation_stops_and_joins_its_worker() {
+    let (dictation, dropped) = in_a_long_pass();
+    let began = Instant::now();
+    drop(dictation);
+    assert!(began.elapsed() < Duration::from_secs(2), "drop waited {:?}", began.elapsed());
+    assert!(dropped.load(Ordering::SeqCst), "the recognizer outlived its dictation");
+}
+
+/// Fails on the first drain, as a microphone that vanished between opening and starting would.
+struct Unplugged;
+
+impl AudioSource for Unplugged {
+    fn drain(&mut self, _: &mut Vec<f32>) -> Result<(), DictationError> {
+        Err(DictationError::Source("unplugged".into()))
+    }
+
+    fn level(&self) -> f32 {
+        0.0
+    }
+}
+
+#[test]
+fn a_source_failing_at_once_still_hands_the_recognizer_back() {
+    let (recognizer, _) = scripted(vec![]);
+    let (dictation, _progress) = start(config(NEVER), Box::new(Unplugged), recognizer);
+    let (text, recognizer) = dictation.finish();
+    assert!(matches!(text, Err(DictationError::Source(_))), "{text:?}");
+    assert!(recognizer.is_some());
 }

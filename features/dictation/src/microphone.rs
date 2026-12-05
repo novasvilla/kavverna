@@ -174,12 +174,13 @@ fn run(
             let Some(mut buffer) = stream.dequeue_buffer() else {
                 return;
             };
-            let Some(data) = buffer.datas_mut().first_mut() else {
+            let Some(plane) = buffer.datas_mut().first_mut() else {
                 return;
             };
-            let offset = data.chunk().offset() as usize;
-            let size = data.chunk().size() as usize;
-            let Some(bytes) = data.data().and_then(|bytes| bytes.get(offset..offset + size)) else {
+            let offset = plane.chunk().offset() as usize;
+            let size = plane.chunk().size() as usize;
+            let Some(bytes) = plane.data().and_then(|bytes| bytes.get(offset..offset + size))
+            else {
                 return;
             };
             let samples: Vec<f32> =

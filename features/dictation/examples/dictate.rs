@@ -72,7 +72,12 @@ fn parse(mut words: impl Iterator<Item = String>) -> Result<Arguments, String> {
     let model = positional.next().ok_or("no model given")?.into();
     let seconds = positional
         .next()
-        .map(|s| s.parse::<f64>().ok().filter(|s| *s > 0.0).ok_or(format!("{s} is not seconds")))
+        .map(|s| {
+            s.parse::<f64>()
+                .ok()
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .ok_or(format!("{s} is not seconds"))
+        })
         .transpose()?;
     if let Some(extra) = positional.next() {
         return Err(format!("unexpected argument {extra}"));
@@ -118,8 +123,7 @@ fn dictate(arguments: &Arguments) -> Result<(), String> {
         let mut err = std::io::stderr().lock();
         let _ = write!(err, "{CLEAR_LINE}{}", status_line(&progress, width));
         let _ = err.flush();
-    })
-    .map_err(|e| e.to_string())?;
+    });
     std::thread::sleep(length);
     let recorded = recording.elapsed();
 

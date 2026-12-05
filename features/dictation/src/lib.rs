@@ -38,4 +38,6 @@ pub enum DictationError {
     Source(String),
     #[error("speech recognition was stopped")]
     Aborted,
+    #[error("the recognizer is still finishing the previous dictation")]
+    Busy,
 }

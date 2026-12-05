@@ -1,6 +1,8 @@
 use crate::agreement::settled_prefix;
 use crate::source::SAMPLE_RATE;
 use crate::{AudioSource, DictationError, Recognizer, Segment, Vocabulary, punctuation};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -30,12 +32,17 @@ pub struct Progress {
     pub level: f32,
     /// The last second held only exact zeros.
     pub silent: bool,
+    /// Time since the source last delivered a sample, so a stalled stream reads apart from silence.
+    pub since_audio: Duration,
 }
 
 /// One dictation, from the first sample recorded to the text it returns.
+/// Dropping it cancels it, so the recognizer is never freed on a detached thread.
 pub struct Dictation {
     stop: Sender<()>,
-    worker: JoinHandle<Recording>,
+    /// `None` once `finish` or `cancel` has joined it.
+    worker: Option<JoinHandle<Recording>>,
+    abort: Arc<AtomicBool>,
     language: String,
     vocabulary: Vocabulary,
 }
@@ -47,14 +54,16 @@ struct Recording {
 }
 
 impl Dictation {
+    /// `on_progress` runs on the worker thread, and must never wait on the thread that will call
+    /// `finish` or `cancel`, which join that worker.
     pub fn start(
         config: Config,
-        mut source: Box<dyn AudioSource>,
-        recognizer: Box<dyn Recognizer>,
+        source: Box<dyn AudioSource>,
+        mut recognizer: Box<dyn Recognizer>,
         on_progress: impl Fn(Progress) + Send + 'static,
-    ) -> Result<Dictation, DictationError> {
-        let mut audio = Vec::new();
-        source.drain(&mut audio)?;
+    ) -> Dictation {
+        let abort = Arc::new(AtomicBool::new(false));
+        recognizer.abort_on(Arc::clone(&abort));
         let live = Live {
             source,
             recognizer,
@@ -63,7 +72,8 @@ impl Dictation {
             vocabulary: config.vocabulary.clone(),
             live_every: config.live_every,
             window: samples_in(config.live_window),
-            audio,
+            audio: Vec::new(),
+            last_heard: Instant::now(),
             decoded: 0,
             last_pass: Instant::now(),
             settled_sample: 0,
@@ -73,49 +83,69 @@ impl Dictation {
         };
         let (stop, stopped) = mpsc::channel();
         let worker = thread::spawn(move || live.run(&stopped, on_progress));
-        Ok(Dictation { stop, worker, language: config.language, vocabulary: config.vocabulary })
+        Dictation {
+            stop,
+            worker: Some(worker),
+            abort,
+            language: config.language,
+            vocabulary: config.vocabulary,
+        }
     }
 
     /// Stops recording and decodes the whole recording once, which is what the user gets.
+    /// The final pass runs on the calling thread and takes seconds after a long take.
     /// The recognizer is handed back for the next dictation; `None` only if the worker panicked.
-    pub fn finish(self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
-        let Dictation { stop, worker, language, vocabulary } = self;
-        let Recording { mut recognizer, recorded } = match stop_recording(&stop, worker) {
+    pub fn finish(mut self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
+        let Recording { mut recognizer, recorded } = match self.stop_recording() {
             Ok(recording) => recording,
             Err(error) => return (Err(error), None),
         };
+        let (language, vocabulary) = (&self.language, &self.vocabulary);
         let text = recorded.and_then(|(audio, prompt)| {
             if !worth_decoding(&audio) {
                 return Ok(String::new());
             }
             let text = joined(&recognizer.transcribe(&audio, &prompt)?);
-            Ok(shaped(&text, &language, &vocabulary))
+            Ok(shaped(&text, language, vocabulary))
         });
         (text, Some(recognizer))
     }
 
-    /// `None` only if the worker panicked.
-    pub fn cancel(self) -> Option<Box<dyn Recognizer>> {
-        stop_recording(&self.stop, self.worker).ok().map(|recording| recording.recognizer)
+    /// Stops a live pass in progress rather than waiting it out. `None` only if the worker panicked.
+    pub fn cancel(mut self) -> Option<Box<dyn Recognizer>> {
+        self.abandon()
+    }
+
+    fn abandon(&mut self) -> Option<Box<dyn Recognizer>> {
+        self.abort.store(true, Ordering::Relaxed);
+        let recording = self.stop_recording();
+        self.abort.store(false, Ordering::Relaxed);
+        recording.ok().map(|recording| recording.recognizer)
+    }
+
+    /// Joins the worker, so no live pass still holds the recognizer once this returns.
+    /// A panic stays on the worker: a broken dictation must not take the tray down with it.
+    fn stop_recording(&mut self) -> Result<Recording, DictationError> {
+        let worker = self.worker.take().expect("the worker is joined only once");
+        let _ = self.stop.send(());
+        worker.join().map_err(|panic| {
+            let reason = panic
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            tracing::error!("dictation worker panicked: {reason}");
+            DictationError::Recognizer(format!("dictation stopped unexpectedly: {reason}"))
+        })
     }
 }
 
-/// Joins the worker, so no live pass still holds the recognizer once this returns.
-/// A panic stays on the worker: a broken dictation must not take the tray down with it.
-fn stop_recording(
-    stop: &Sender<()>,
-    worker: JoinHandle<Recording>,
-) -> Result<Recording, DictationError> {
-    let _ = stop.send(());
-    worker.join().map_err(|panic| {
-        let reason = panic
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_default();
-        tracing::error!("dictation worker panicked: {reason}");
-        DictationError::Recognizer(format!("dictation stopped unexpectedly: {reason}"))
-    })
+impl Drop for Dictation {
+    fn drop(&mut self) {
+        if self.worker.is_some() {
+            self.abandon();
+        }
+    }
 }
 
 struct Live {
@@ -127,6 +157,7 @@ struct Live {
     live_every: Duration,
     window: usize,
     audio: Vec<f32>,
+    last_heard: Instant,
     /// Samples recorded when the last live pass ran, so a pass never repeats on the same audio.
     decoded: usize,
     last_pass: Instant,
@@ -159,17 +190,27 @@ impl Live {
         stopped: &Receiver<()>,
         on_progress: impl Fn(Progress),
     ) -> Result<(), DictationError> {
+        self.drain()?;
         loop {
             if self.audio.len() > self.decoded && self.last_pass.elapsed() >= self.live_every {
                 self.pass()?;
             }
             on_progress(self.progress());
             match stopped.recv_timeout(DRAIN_EVERY) {
-                Err(RecvTimeoutError::Timeout) => self.source.drain(&mut self.audio)?,
+                Err(RecvTimeoutError::Timeout) => self.drain()?,
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        self.source.drain(&mut self.audio)
+        self.drain()
+    }
+
+    fn drain(&mut self) -> Result<(), DictationError> {
+        let before = self.audio.len();
+        self.source.drain(&mut self.audio)?;
+        if self.audio.len() > before {
+            self.last_heard = Instant::now();
+        }
+        Ok(())
     }
 
     fn pass(&mut self) -> Result<(), DictationError> {
@@ -207,6 +248,8 @@ impl Live {
         let old = pass.segments[pass.settled..].iter().take_while(|s| s.end <= deadline).count();
         let through = pass.settled + old;
         self.settle(&mut pass, through);
+        // The next window may be skipped as silence, which would leave these words shown twice.
+        self.tentative = joined(&pass.segments[pass.settled..]);
         self.latest = Some(pass);
     }
 
@@ -238,6 +281,7 @@ impl Live {
             tentative,
             level: self.source.level(),
             silent: tail.is_some_and(|tail| tail.iter().all(|s| *s == 0.0)),
+            since_audio: self.last_heard.elapsed(),
         }
     }
 }

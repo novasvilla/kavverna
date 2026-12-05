@@ -116,12 +116,6 @@ impl WhisperRecognizer {
         })
     }
 
-    /// Stops any decoding in progress while `flag` is raised. Whoever raises it lowers it again.
-    pub fn abort_on(mut self, flag: Arc<AtomicBool>) -> WhisperRecognizer {
-        self.abort = flag;
-        self
-    }
-
     /// whisper-rs decodes through `whisper_full_with_state`, which ignores the VAD in `FullParams`.
     fn speech(&mut self, audio: &[f32]) -> Result<Speech, DictationError> {
         let Some(vad) = &mut self.vad else {
@@ -155,6 +149,10 @@ fn unreadable(path: &Path, error: whisper_rs::WhisperError) -> DictationError {
 }
 
 impl Recognizer for WhisperRecognizer {
+    fn abort_on(&mut self, flag: Arc<AtomicBool>) {
+        self.abort = flag;
+    }
+
     fn transcribe(&mut self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, DictationError> {
         if self.abort.load(Ordering::Relaxed) {
             return Err(DictationError::Aborted);
