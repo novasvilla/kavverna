@@ -315,8 +315,7 @@ Window {
     ClipboardView {
         id: clipboard
         Component.onCompleted: attach()
-        // Landed here as well as through pages_shown: refresh signals only a real change, and
-        // this can fire before the features view has attached.
+        // Landed here as well as through pages_shown, which signals only a real change.
         onEnabledChanged: {
             features.refresh()
             root.landOnSomethingVisible()

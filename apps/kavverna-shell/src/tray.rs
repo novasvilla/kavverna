@@ -201,8 +201,12 @@ impl Tray for StatusIcon {
             items.extend(sound);
         }
 
-        if Action::ShowClipboard.is_ready() {
+        let clipboard = Action::ShowClipboard.is_ready();
+        let shelf = Action::ShowShelf.is_ready();
+        if clipboard || shelf {
             items.push(MenuItem::Separator);
+        }
+        if clipboard {
             items.push(
                 StandardItem {
                     label: "Clipboard history".into(),
@@ -214,7 +218,7 @@ impl Tray for StatusIcon {
             );
         }
 
-        if Action::ShowShelf.is_ready() {
+        if shelf {
             items.push(
                 StandardItem {
                     label: "Shelf".into(),
