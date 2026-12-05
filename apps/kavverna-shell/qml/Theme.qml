@@ -155,6 +155,9 @@ QtObject {
     readonly property color fireEdge: designersColours ? "#ffab03" : accent
     readonly property color fireCore: designersColours ? "#fff612" : Qt.lighter(accent, dark ? 1.3 : 1.6)
     readonly property color fireBase: designersColours ? "#ffab03" : ember
+    /// The designer's amber and yellow all but vanish on light parchment (1.5:1 and 1.1:1), so
+    /// on light Torch the hearth gets a dark amber hairline. Nothing anywhere else.
+    readonly property color fireRim: designersColours && !dark ? "#8a5300" : "transparent"
     /// The light the campfire throws round itself: a flame rather than a wash, so it is several
     /// times brighter than the glow.
     readonly property color torchlight: Qt.alpha(fireEdge, dark ? 0.55 : 0.42)

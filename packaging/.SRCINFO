@@ -21,6 +21,7 @@ pkgbase = kavverna
 	depends = sqlite
 	depends = hicolor-icon-theme
 	depends = vulkan-icd-loader
+	depends = plasma-workspace
 	options = !lto
 	options = !debug
 	source = kavverna::git+https://github.com/novasvilla/kavverna.git#tag=v0.6.0

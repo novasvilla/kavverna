@@ -10,6 +10,7 @@ Item {
     required property var theme
     property color topColour: mark.theme.markTop
     property color bottomColour: mark.theme.markBottom
+    property color rimColour: "transparent"
     /// Height over width of the drawn mark, for a holder that sizes it to fit.
     readonly property real proportion: outline.height / outline.width
 
@@ -26,7 +27,9 @@ Item {
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
-            strokeWidth: -1
+            // One device pixel whatever the mark is scaled to.
+            strokeWidth: mark.rimColour.a > 0 ? 1 / outline.scale : -1
+            strokeColor: mark.rimColour
             fillGradient: LinearGradient {
                 x1: 0
                 y1: 0

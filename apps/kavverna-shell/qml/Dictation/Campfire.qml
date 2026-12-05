@@ -173,5 +173,6 @@ Item {
         theme: fire.theme
         topColour: fire.theme.fireEdge
         bottomColour: fire.theme.fireCore
+        rimColour: fire.theme.fireRim
     }
 }

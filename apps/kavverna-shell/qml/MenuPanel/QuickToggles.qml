@@ -91,8 +91,8 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
-            visible: quick.toggles.eject_failed
-            text: "Still in use, not ejected"
+            visible: text.length > 0
+            text: quick.toggles.eject_refusal
             font.pixelSize: quick.theme.textBody
             color: quick.theme.secondaryText
             elide: Text.ElideRight

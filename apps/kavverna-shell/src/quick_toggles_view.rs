@@ -18,7 +18,7 @@ pub mod qobject {
         #[qproperty(bool, night_light)]
         #[qproperty(QString, removable)]
         #[qproperty(bool, ejecting)]
-        #[qproperty(bool, eject_failed)]
+        #[qproperty(QString, eject_refusal)]
         type QuickTogglesView = super::QuickTogglesViewRust;
     }
 
@@ -51,7 +51,7 @@ pub struct QuickTogglesViewRust {
     night_light: bool,
     removable: QString,
     ejecting: bool,
-    eject_failed: bool,
+    eject_refusal: QString,
 }
 
 impl qobject::QuickTogglesView {
@@ -92,7 +92,7 @@ impl qobject::QuickTogglesView {
         self.as_mut().set_night_light(snapshot.night_light.on);
         self.as_mut().set_removable(QString::from(&snapshot.removable.join(", ")));
         self.as_mut().set_ejecting(snapshot.ejecting);
-        self.as_mut().set_eject_failed(snapshot.eject_failed);
+        self.as_mut().set_eject_refusal(QString::from(snapshot.eject_refusal));
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::quick_toggles_view;
 use crate::switch::Running;
 use kde_bridge::desktop_settings::{self, NightLight, NightLightControl};
-use kde_bridge::removable;
+use kde_bridge::removable::{self, Refusal};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender};
@@ -24,7 +24,8 @@ pub struct Snapshot {
     /// What the eject button would take out; empty disables it.
     pub removable: Vec<String>,
     pub ejecting: bool,
-    pub eject_failed: bool,
+    /// Why the last eject did not happen, in the words the row shows; empty when it did.
+    pub eject_refusal: &'static str,
 }
 
 static COMMANDS: Mutex<Option<Sender<Command>>> = Mutex::new(None);
@@ -88,7 +89,7 @@ fn read(runtime: &tokio::runtime::Handle, night: &NightLightControl) -> Snapshot
         night_light: runtime.block_on(night.read()),
         removable,
         ejecting: false,
-        eject_failed: false,
+        eject_refusal: "",
     }
 }
 
@@ -96,7 +97,7 @@ fn run(runtime: &tokio::runtime::Handle, commands: Receiver<Command>) {
     let mut night = NightLightControl::new(desktop_settings::config_root(), record_path());
     publish(read(runtime, &night));
     for command in commands {
-        let mut eject_failed = false;
+        let mut eject_refusal = "";
         match command {
             Command::Refresh => {}
             Command::Dark(on) => {
@@ -125,10 +126,30 @@ fn run(runtime: &tokio::runtime::Handle, commands: Receiver<Command>) {
                 publish(Snapshot { ejecting: true, ..get() });
                 if let Err(err) = runtime.block_on(removable::eject_all()) {
                     tracing::warn!(%err, "a removable disk was not ejected");
-                    eject_failed = true;
+                    eject_refusal = words(err.refusal());
                 }
             }
         }
-        publish(Snapshot { eject_failed, ..read(runtime, &night) });
+        publish(Snapshot { eject_refusal, ..read(runtime, &night) });
+    }
+}
+
+pub fn words(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::InUse => "In use",
+        Refusal::NotAllowed => "Not allowed",
+        Refusal::Other => "Could not eject",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_refusal_has_its_own_short_words() {
+        assert_eq!(words(Refusal::InUse), "In use");
+        assert_eq!(words(Refusal::NotAllowed), "Not allowed");
+        assert_eq!(words(Refusal::Other), "Could not eject");
     }
 }

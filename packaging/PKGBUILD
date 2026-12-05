@@ -9,8 +9,10 @@ url="https://github.com/novasvilla/kavverna"
 license=('GPL-3.0-or-later')
 # Verified against an empty Arch container: this closure alone installs, links and answers
 # --version. The Wayland platform plugin ships inside qt6-base since Qt 6.10.
+# plasma-workspace carries plasma-apply-lookandfeel, which the dark mode toggle runs; every Plasma
+# desktop already has it.
 depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kirigami' 'libpipewire' 'sqlite'
-         'hicolor-icon-theme' 'vulkan-icd-loader')
+         'hicolor-icon-theme' 'vulkan-icd-loader' 'plasma-workspace')
 # whisper.cpp is compiled with its Vulkan backend, which compiles its shaders with glslc.
 makedepends=('git' 'rust' 'clang' 'pkgconf' 'cmake' 'vulkan-headers' 'spirv-headers' 'shaderc')
 # Two things makepkg.conf decides differently from one machine to the next, pinned here so a

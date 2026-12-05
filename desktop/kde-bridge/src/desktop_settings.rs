@@ -287,6 +287,12 @@ pub(crate) fn remembered_from(kwinrc: &str) -> String {
         .collect()
 }
 
+/// Whether `[NightColor]` still holds what the button wrote. Anything else means somebody changed
+/// night light since, and those settings are theirs, not Kavverna's to put back.
+pub(crate) fn still_warmed(kwinrc: &str) -> bool {
+    WARM.iter().all(|(key, value)| value_in(kwinrc, NIGHT_GROUP, key).as_deref() == Some(*value))
+}
+
 pub(crate) fn warmed(kwinrc: &str) -> String {
     let changes: Vec<_> = WARM.iter().map(|(key, value)| (*key, Some(*value))).collect();
     with_values(kwinrc, NIGHT_GROUP, &changes)
@@ -316,8 +322,21 @@ impl NightLightControl {
         Self { config_root, record, hold: None }
     }
 
+    /// A record whose warm settings were changed by somebody else is dropped, so off never writes
+    /// over settings Kavverna did not write.
     fn remembered(&self) -> bool {
-        self.record.exists()
+        if !self.record.exists() {
+            return false;
+        }
+        let kwinrc = read_or_empty(&self.config_root.join("kwinrc")).unwrap_or_default();
+        if still_warmed(&kwinrc) {
+            return true;
+        }
+        tracing::info!("night light changed elsewhere, its earlier settings are no longer ours");
+        if let Err(err) = std::fs::remove_file(&self.record) {
+            tracing::warn!(%err, "the night light record could not be dropped");
+        }
+        false
     }
 
     async fn proxy(connection: &zbus::Connection) -> zbus::Result<KWinNightLightProxy<'static>> {
@@ -488,6 +507,35 @@ mod tests {
                 "{on} {held} {remembered} {warm}"
             );
         }
+    }
+
+    #[test]
+    fn only_the_values_the_button_wrote_count_as_still_warm() {
+        assert!(still_warmed(&warmed(KWINRC)));
+        assert!(!still_warmed(KWINRC));
+        let changed =
+            with_values(&warmed(KWINRC), "NightColor", &[("NightTemperature", Some("3800"))]);
+        assert!(!still_warmed(&changed));
+        let scheduled = with_values(&warmed(KWINRC), "NightColor", &[("Mode", Some("DarkLight"))]);
+        assert!(!still_warmed(&scheduled));
+    }
+
+    #[test]
+    fn a_record_outlived_by_a_change_in_system_settings_is_dropped() {
+        let root = tempfile::tempdir().unwrap();
+        let record = root.path().join("state").join("night-light-before.ini");
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(&record, remembered_from(KWINRC)).unwrap();
+        std::fs::write(root.path().join("kwinrc"), warmed(KWINRC)).unwrap();
+        let control = NightLightControl::new(root.path().to_path_buf(), record.clone());
+        assert!(control.remembered(), "still what the button wrote");
+
+        let theirs =
+            with_values(&warmed(KWINRC), "NightColor", &[("NightTemperature", Some("3800"))]);
+        std::fs::write(root.path().join("kwinrc"), &theirs).unwrap();
+        assert!(!control.remembered());
+        assert!(!record.exists(), "the record goes, so off cannot write over their choice");
+        assert_eq!(std::fs::read_to_string(root.path().join("kwinrc")).unwrap(), theirs);
     }
 
     fn kdeglobals(text: &str) -> tempfile::TempDir {

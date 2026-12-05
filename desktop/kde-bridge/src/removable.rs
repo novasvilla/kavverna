@@ -24,6 +24,40 @@ pub enum RemovableError {
     Refused(#[from] zbus::fdo::Error),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    InUse,
+    NotAllowed,
+    Other,
+}
+
+/// UDisks2 names its errors; a busy unmount sometimes arrives as a plain failure saying so.
+pub fn refusal_of(name: &str, message: &str) -> Refusal {
+    if name.starts_with("org.freedesktop.UDisks2.Error.NotAuthorized")
+        || name == "org.freedesktop.DBus.Error.AccessDenied"
+    {
+        Refusal::NotAllowed
+    } else if name == "org.freedesktop.UDisks2.Error.DeviceBusy"
+        || message.to_lowercase().contains("busy")
+    {
+        Refusal::InUse
+    } else {
+        Refusal::Other
+    }
+}
+
+impl RemovableError {
+    pub fn refusal(&self) -> Refusal {
+        match self {
+            Self::Bus(zbus::Error::MethodError(name, message, _)) => {
+                refusal_of(name.as_str(), message.as_deref().unwrap_or(""))
+            }
+            Self::Refused(zbus::fdo::Error::AccessDenied(_)) => Refusal::NotAllowed,
+            _ => Refusal::Other,
+        }
+    }
+}
+
 type Properties = HashMap<String, OwnedValue>;
 
 fn interface<'a>(
@@ -265,6 +299,27 @@ mod tests {
                 filesystem("/", "/dev/loop0", "image", false, &["/mnt/image"]),
             ),
         ])
+    }
+
+    #[test]
+    fn eject_refusals_are_told_apart() {
+        let table = [
+            ("org.freedesktop.UDisks2.Error.DeviceBusy", "", Refusal::InUse),
+            (
+                "org.freedesktop.UDisks2.Error.Failed",
+                "Error unmounting /dev/sda1: target is busy",
+                Refusal::InUse,
+            ),
+            ("org.freedesktop.UDisks2.Error.NotAuthorized", "", Refusal::NotAllowed),
+            ("org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain", "", Refusal::NotAllowed),
+            ("org.freedesktop.UDisks2.Error.NotAuthorizedDismissed", "", Refusal::NotAllowed),
+            ("org.freedesktop.DBus.Error.AccessDenied", "", Refusal::NotAllowed),
+            ("org.freedesktop.UDisks2.Error.Failed", "No medium found", Refusal::Other),
+            ("org.freedesktop.DBus.Error.ServiceUnknown", "", Refusal::Other),
+        ];
+        for (name, message, wanted) in table {
+            assert_eq!(refusal_of(name, message), wanted, "{name} {message}");
+        }
     }
 
     #[test]
