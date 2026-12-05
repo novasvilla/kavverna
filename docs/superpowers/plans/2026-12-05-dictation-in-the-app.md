@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The author presses `Ctrl+Alt+D` in Kavverna, speaks, sees the bottom pill with live
+**Goal:** The author presses `Meta+H`, speaks, sees the bottom pill with live
 words, and the text lands at once in the window where he started; models are downloaded,
 switched and deleted from settings.
 
@@ -197,7 +197,7 @@ Listed here so later tasks can assume them.
   - Pure `pub struct Trigger` state machine: `fn pressed(&mut self, now: Instant) -> Action`,
     `fn released(&mut self, now: Instant) -> Action` with `pub enum Action { Start, Finish,
     Nothing }`; tap threshold 350 ms.
-- Shortcut: action `"dictate"`, friendly "Dictate", default `CONTROL | ALT | b'D'`, gated on
+- Shortcut: action `"dictate"`, friendly "Dictate", default `META | b'H'` (decided by the author: a Meta chord never reaches a terminal as Esc, so it cannot interrupt a coding agent if Kavverna is closed), gated on
   `Feature::Dictation`; `Pressed`/`Released` map to `KeyPressed`/`KeyReleased`.
 - Start: remember `active_window()` (its output names the pill's screen), open `Microphone`,
   `Engine::take`, start `Dictation` with `Config { language, vocabulary from settings, .. }`.
@@ -278,7 +278,7 @@ Listed here so later tasks can assume them.
       binary; start it as the autostart entry does.
 - [ ] **Step 2:** In settings, download turbo (1.6 GB) through the app and confirm the file's
       SHA-256 matches the catalogue.
-- [ ] **Step 3:** With the author: hold `Ctrl+Alt+D` and dictate into Ghostty running a coding
+- [ ] **Step 3:** With the author: hold `Meta+H` and dictate into Ghostty running a coding
       agent; tap for hands-free into Kate; click another window while speaking and confirm the
       text lands in the first; dictate into a browser field and VS Code; switch dictation off
       and confirm with `nvidia-smi` that the model left video memory.
