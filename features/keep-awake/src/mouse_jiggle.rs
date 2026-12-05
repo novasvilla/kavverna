@@ -167,7 +167,8 @@ impl MouseJiggle {
     }
 
     /// Moves the pointer whatever the schedule says, so the effect can be seen on demand.
-    pub fn nudge_now(&mut self) {
+    /// `false` when nothing reached the compositor.
+    pub fn nudge_now(&mut self) -> bool {
         self.last_nudge = Some(Instant::now());
         self.next_interval = pick_interval(self.shortest, self.longest);
         self.nudges += 1;
@@ -196,6 +197,7 @@ impl MouseJiggle {
         } else {
             tracing::warn!("mouse jiggle needs KWin's fake input");
         }
+        acted
     }
 
     /// Each key is pressed and released in one chord, so an interrupted run cannot leave a
