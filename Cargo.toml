@@ -9,6 +9,7 @@ members = [
     "domain/preferences",
     "features/agent-usage",
     "features/clipboard-history",
+    "features/dictation",
     "features/keep-awake",
     "features/link-cleaner",
     "features/shelf",
@@ -83,6 +84,7 @@ strum = "0.28.0"
 strum_macros = "0.28.0"
 agent-usage = { path = "features/agent-usage" }
 clipboard-history = { path = "features/clipboard-history" }
+dictation = { path = "features/dictation" }
 app-identity = { path = "desktop/app-identity" }
 feature-catalog = { path = "domain/feature-catalog" }
 kde-bridge = { path = "desktop/kde-bridge" }
