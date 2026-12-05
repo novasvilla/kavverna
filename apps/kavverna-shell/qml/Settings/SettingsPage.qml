@@ -25,19 +25,6 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: page.theme.pad
 
-    /// A utility's own switch, under the name the catalogue gives it.
-    component UtilitySwitch: SettingRow {
-        id: utility
-
-        required property string feature
-
-        theme: page.theme
-        visible: page.shows(utility.feature)
-        title: page.features.titles[page.features.ids.indexOf(utility.feature)] ?? ""
-        on: page.switchedOn(utility.feature)
-        onToggled: (value) => page.features.choose_switched_on(utility.feature, value)
-    }
-
     Label {
         Layout.fillWidth: true
         visible: !page.features.settings_writable
@@ -69,109 +56,14 @@ ColumnLayout {
         onToggled: page.openSection = open ? "" : "UTILITIES"
     }
 
-    Section {
+    SoundSettings {
         theme: page.theme
-        title: "SOUND"
-        detail: "Mixer, preferred microphone, the outputs the shortcut steps through"
-        spacing: page.theme.pad
+        features: page.features
+        mixer: page.mixer
+        shows: page.shows
+        switchedOn: page.switchedOn
         open: page.openSection === "SOUND"
         onToggled: page.openSection = open ? "" : "SOUND"
-        visible: page.shows("volume-mixer") || page.shows("microphone-tools")
-                 || page.shows("output-switcher")
-
-        UtilitySwitch {
-            feature: "volume-mixer"
-        }
-
-        UtilitySwitch {
-            feature: "microphone-tools"
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: page.theme.gapSnug
-            visible: page.switchedOn("microphone-tools")
-
-            Label {
-                text: "Come back to this microphone"
-                font.pixelSize: page.theme.textStrong
-                font.bold: true
-                color: page.theme.primaryText
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: "Made the default again whenever it is plugged back in. Choosing another one while it is here still works."
-                font.pixelSize: page.theme.textBody
-                color: page.theme.secondaryText
-                wrapMode: Text.WordWrap
-            }
-
-            Repeater {
-                model: page.mixer.input_names.length
-
-                delegate: Tick {
-                    required property int index
-
-                    Layout.fillWidth: true
-                    theme: page.theme
-                    text: page.mixer.input_names[index]
-                    on: index < page.mixer.input_preferred.length
-                        && page.mixer.input_preferred[index]
-                    onSwitched: (wanted) => page.mixer.choose_preferred_input(
-                        page.mixer.input_ids[index], wanted)
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                visible: page.mixer.input_names.length === 0
-                text: "No microphone is connected."
-                font.pixelSize: page.theme.textBody
-                color: page.theme.mutedText
-            }
-        }
-
-        UtilitySwitch {
-            feature: "output-switcher"
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: page.theme.gapSnug
-            visible: page.switchedOn("output-switcher")
-
-            Label {
-                text: "Move between these outputs"
-                font.pixelSize: page.theme.textStrong
-                font.bold: true
-                color: page.theme.primaryText
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: "What the shortcut and the tray menu step through. Leave them all ticked to reach every one."
-                font.pixelSize: page.theme.textBody
-                color: page.theme.secondaryText
-                wrapMode: Text.WordWrap
-            }
-
-            Repeater {
-                model: page.mixer.output_names.length
-
-                delegate: Tick {
-                    required property int index
-
-                    Layout.fillWidth: true
-                    theme: page.theme
-                    text: page.mixer.output_names[index]
-                    on: index < page.mixer.output_in_cycle.length
-                        && page.mixer.output_in_cycle[index]
-                    onSwitched: (wanted) => page.mixer.choose_output_in_cycle(
-                        page.mixer.output_ids[index], wanted)
-                }
-            }
-        }
     }
 
     Section {
@@ -640,10 +532,18 @@ ColumnLayout {
         }
 
         UtilitySwitch {
+            theme: page.theme
+            features: page.features
+            shows: page.shows
+            switchedOn: page.switchedOn
             feature: "clipboard-transform"
         }
 
         UtilitySwitch {
+            theme: page.theme
+            features: page.features
+            shows: page.shows
+            switchedOn: page.switchedOn
             feature: "clipboard-auto-clear"
         }
 
@@ -735,174 +635,24 @@ ColumnLayout {
         onToggled: page.openSection = open ? "" : "SHELF"
     }
 
-    Section {
-        id: monitoringOrder
+    MonitoringSettings {
         theme: page.theme
-        title: "MONITORING PAGE"
-        detail: "What it reads, the order of its cards"
-        spacing: page.theme.gapSnug
+        features: page.features
+        hub: page.hub
+        shows: page.shows
+        switchedOn: page.switchedOn
         open: page.openSection === "MONITORING PAGE"
         onToggled: page.openSection = open ? "" : "MONITORING PAGE"
-        visible: page.shows("system-monitor") || page.shows("network-monitor")
-                 || page.shows("agent-usage")
-
-        UtilitySwitch {
-            feature: "system-monitor"
-        }
-
-        UtilitySwitch {
-            feature: "network-monitor"
-        }
-
-        UtilitySwitch {
-            feature: "agent-usage"
-        }
-
-        /// The card just moved, and which way, so the keyboard stays on its arrow when the
-        /// list is rebuilt in the new order.
-        property string moved: ""
-        property int movedWay: 0
-        readonly property bool anyOn: page.switchedOn("system-monitor")
-                                      || page.switchedOn("network-monitor")
-                                      || page.switchedOn("agent-usage")
-
-        function move(card, way) {
-            const order = page.hub.monitoring_order
-            const at = order.indexOf(card)
-            monitoringOrder.moved = card
-            monitoringOrder.movedWay = way
-            page.hub.place_monitoring_card(card, way < 0 ? order[at - 1] : (order[at + 2] ?? ""))
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: monitoringOrder.anyOn
-            text: "Top to bottom. Cards can also be dragged by their heading on the page, "
-                  + "or moved with Alt and the arrow keys."
-            font.pixelSize: page.theme.textBody
-            color: page.theme.secondaryText
-            wrapMode: Text.WordWrap
-        }
-
-        Repeater {
-            model: page.hub.monitoring_order
-
-            delegate: RowLayout {
-                id: orderRow
-
-                required property int index
-                required property string modelData
-                readonly property string need: page.hub.monitoring_needs[orderRow.index] ?? ""
-                readonly property bool present: page.switchedOn(orderRow.need)
-
-                Layout.fillWidth: true
-                visible: monitoringOrder.anyOn
-                spacing: page.theme.gapTight
-
-                Component.onCompleted: {
-                    if (orderRow.modelData !== monitoringOrder.moved) {
-                        return
-                    }
-                    const button = monitoringOrder.movedWay < 0 && up.enabled ? up
-                                 : down.enabled ? down : up
-                    button.forceActiveFocus(Qt.TabFocusReason)
-                    monitoringOrder.moved = ""
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: page.hub.monitoring_titles[orderRow.index] ?? orderRow.modelData
-                    font.pixelSize: page.theme.textBody
-                    color: orderRow.present ? page.theme.primaryText : page.theme.mutedText
-                    elide: Text.ElideRight
-                }
-
-                Label {
-                    visible: !orderRow.present
-                    text: page.shows(orderRow.need) ? "off" : "removed"
-                    font.pixelSize: page.theme.textSmall
-                    color: page.theme.mutedText
-                }
-
-                IconButton {
-                    id: up
-                    theme: page.theme
-                    source: "go-up-symbolic"
-                    size: page.theme.iconSmall
-                    text: "Move " + (page.hub.monitoring_titles[orderRow.index] ?? "") + " up"
-                    enabled: orderRow.index > 0
-                    onClicked: monitoringOrder.move(orderRow.modelData, -1)
-                }
-
-                IconButton {
-                    id: down
-                    theme: page.theme
-                    source: "go-down-symbolic"
-                    size: page.theme.iconSmall
-                    text: "Move " + (page.hub.monitoring_titles[orderRow.index] ?? "") + " down"
-                    enabled: orderRow.index < page.hub.monitoring_order.length - 1
-                    onClicked: monitoringOrder.move(orderRow.modelData, 1)
-                }
-            }
-        }
-
-        PillButton {
-            theme: page.theme
-            Layout.fillWidth: true
-            visible: monitoringOrder.anyOn
-            text: "Reset order"
-            onClicked: page.hub.reset_monitoring_order()
-        }
     }
 
-    Section {
+    EnergySettings {
         theme: page.theme
-        title: "ENERGY"
-        detail: "How long a hold lasts, what it holds"
-        spacing: page.theme.pad
+        features: page.features
+        hub: page.hub
+        shows: page.shows
+        switchedOn: page.switchedOn
         open: page.openSection === "ENERGY"
         onToggled: page.openSection = open ? "" : "ENERGY"
-        visible: page.shows("keep-awake")
-
-        UtilitySwitch {
-            feature: "keep-awake"
-        }
-
-        SettingRow {
-            theme: page.theme
-            visible: page.switchedOn("keep-awake")
-            title: "Let displays sleep"
-            detail: "Blocks automatic suspend only, so screens still turn off and a deliberate suspend still works."
-            on: page.hub.allow_display_sleep
-            onToggled: (value) => page.hub.choose_display_sleep(value)
-        }
-
-        SettingRow {
-            theme: page.theme
-            visible: page.switchedOn("keep-awake")
-            title: "Middle click toggles"
-            detail: "Middle click the tray icon to switch keep awake on and off. The right button belongs to the menu."
-            on: page.hub.middle_click_toggle
-            onToggled: (value) => page.hub.choose_middle_click_toggle(value)
-        }
-
-        ChoiceRow {
-            theme: page.theme
-            visible: page.switchedOn("keep-awake")
-            title: "Default duration"
-            detail: "What the switch and the tray menu start when they are not told how long for."
-            current: page.hub.default_minutes
-            choices: [
-                { label: "∞", value: 0 },
-                { label: "15m", value: 15 },
-                { label: "30m", value: 30 },
-                { label: "1h", value: 60 },
-                { label: "2h", value: 120 },
-                { label: "4h", value: 240 },
-                { label: "8h", value: 480 }
-            ]
-            onPicked: (value) => page.hub.choose_default_minutes(value)
-        }
     }
 
     ToolsSettings {
