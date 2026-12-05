@@ -61,6 +61,9 @@ pub struct Descriptor {
     pub energy: EnergyProfile,
     pub readiness: Readiness,
     pub enable_keys: &'static [&'static str],
+    /// What the first enable key reads as while nobody has set it. Changing one switches the
+    /// utility on or off for everyone who never touched it.
+    pub switched_on_by_default: bool,
 }
 
 impl Feature {
@@ -75,6 +78,7 @@ impl Feature {
                 energy: EnergyProfile::Idle,
                 readiness: Readiness::Built,
                 enable_keys: &["volume-mixer.enabled"],
+                switched_on_by_default: true,
             },
             Self::OutputSwitcher => Descriptor {
                 title: "Output switcher",
@@ -84,6 +88,7 @@ impl Feature {
                 energy: EnergyProfile::Idle,
                 readiness: Readiness::Built,
                 enable_keys: &["output-switcher.enabled"],
+                switched_on_by_default: true,
             },
             Self::MicrophoneTools => Descriptor {
                 title: "Microphone tools",
@@ -93,6 +98,7 @@ impl Feature {
                 energy: EnergyProfile::Idle,
                 readiness: Readiness::Built,
                 enable_keys: &["microphone-tools.enabled"],
+                switched_on_by_default: true,
             },
             Self::SystemMonitor => Descriptor {
                 title: "System monitor",
@@ -102,6 +108,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Built,
                 enable_keys: &["system-monitor.enabled"],
+                switched_on_by_default: true,
             },
             Self::NetworkMonitor => Descriptor {
                 title: "Network",
@@ -111,6 +118,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Built,
                 enable_keys: &["network-monitor.enabled"],
+                switched_on_by_default: true,
             },
             Self::AgentUsage => Descriptor {
                 title: "AI agents",
@@ -122,6 +130,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Built,
                 enable_keys: &["agent-usage.enabled"],
+                switched_on_by_default: true,
             },
             Self::MonitorAlerts => Descriptor {
                 title: "Alerts",
@@ -131,6 +140,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Planned,
                 enable_keys: &["monitor-alerts.enabled"],
+                switched_on_by_default: false,
             },
             Self::ClipboardHistory => Descriptor {
                 title: "Clipboard history",
@@ -140,6 +150,9 @@ impl Feature {
                 energy: EnergyProfile::WatchesClipboard,
                 readiness: Readiness::Built,
                 enable_keys: &["clipboard-history.enabled"],
+                // A history of everything copied is not something to start keeping on somebody's
+                // behalf.
+                switched_on_by_default: false,
             },
             Self::ClipboardAutoClear => Descriptor {
                 title: "Auto clear clipboard",
@@ -149,6 +162,7 @@ impl Feature {
                 energy: EnergyProfile::WatchesClipboard,
                 readiness: Readiness::Built,
                 enable_keys: &["clipboard-auto-clear.enabled"],
+                switched_on_by_default: true,
             },
             Self::CleanUrl => Descriptor {
                 title: "Clean URL",
@@ -158,6 +172,8 @@ impl Feature {
                 energy: EnergyProfile::WatchesClipboard,
                 readiness: Readiness::Built,
                 enable_keys: &["clean-url.enabled"],
+                // It rewrites what somebody copied, and doing that unasked is rude.
+                switched_on_by_default: false,
             },
             Self::ClipboardTransform => Descriptor {
                 title: "Transform the clipboard",
@@ -169,6 +185,7 @@ impl Feature {
                 energy: EnergyProfile::WatchesClipboard,
                 readiness: Readiness::Built,
                 enable_keys: &["clipboard-transform.enabled"],
+                switched_on_by_default: true,
             },
             Self::KeepAwake => Descriptor {
                 title: "Keep awake",
@@ -178,6 +195,7 @@ impl Feature {
                 energy: EnergyProfile::Idle,
                 readiness: Readiness::Built,
                 enable_keys: &["keep-awake.enabled"],
+                switched_on_by_default: true,
             },
             Self::MouseJiggle => Descriptor {
                 title: "Mouse jiggle",
@@ -187,6 +205,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Built,
                 enable_keys: &["mouse-jiggle.enabled"],
+                switched_on_by_default: false,
             },
             Self::Dictation => Descriptor {
                 title: "Dictation",
@@ -196,6 +215,7 @@ impl Feature {
                 energy: EnergyProfile::Idle,
                 readiness: Readiness::Built,
                 enable_keys: &["dictation.enabled"],
+                switched_on_by_default: true,
             },
             Self::FanControl => Descriptor {
                 title: "Fan control",
@@ -205,6 +225,7 @@ impl Feature {
                 energy: EnergyProfile::Periodic,
                 readiness: Readiness::Planned,
                 enable_keys: &["fan-control.enabled"],
+                switched_on_by_default: false,
             },
             Self::Shelf => Descriptor {
                 title: "Shelf",
@@ -217,6 +238,7 @@ impl Feature {
                 // The strip is the one thing the shelf does at rest; installed already
                 // covers everything else.
                 enable_keys: &["shelf.edge-strip"],
+                switched_on_by_default: true,
             },
             Self::Themes => Descriptor {
                 title: "Themes",
@@ -228,6 +250,7 @@ impl Feature {
                 // The selection key itself: with the feature removed the torch palette
                 // applies, and the choice waits untouched for its return.
                 enable_keys: &["theme"],
+                switched_on_by_default: true,
             },
         }
     }

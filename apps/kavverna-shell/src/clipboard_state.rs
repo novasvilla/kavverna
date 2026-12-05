@@ -147,7 +147,7 @@ pub fn full_text(entry: &Entry) -> String {
 /// The store stays open for Clean URL or Transform with the history removed, and what it holds
 /// from before is not theirs to hand out then.
 fn readable() -> Result<Commands, String> {
-    if !settings::is_installed(Feature::ClipboardHistory) || !keeps_history() {
+    if !settings::switched_on(Feature::ClipboardHistory) {
         return Err("the clipboard history is switched off".into());
     }
     commands().ok_or_else(|| "the clipboard history is not running".into())
@@ -252,16 +252,13 @@ struct Switches {
 }
 
 fn switches_in(prefs: &Preferences) -> Switches {
-    let history = settings::is_installed_in(prefs, Feature::ClipboardHistory);
-    let links = settings::is_installed_in(prefs, Feature::CleanUrl);
     let clearing = settings::is_installed_in(prefs, Feature::ClipboardAutoClear);
     let seconds =
         prefs.integer(settings::CLEAR_AFTER_SECONDS, settings::CLEAR_AFTER_SECONDS_DEFAULT);
 
     Switches {
-        keep_history: history
-            && prefs.bool(settings::CLIPBOARD_ENABLED, settings::CLIPBOARD_ENABLED_DEFAULT),
-        clean_links: links && prefs.bool(settings::CLEAN_LINKS, settings::CLEAN_LINKS_DEFAULT),
+        keep_history: settings::switched_on_in(prefs, Feature::ClipboardHistory),
+        clean_links: settings::switched_on_in(prefs, Feature::CleanUrl),
         clear_on_suspend: clearing
             && prefs.bool(settings::CLEAR_ON_SUSPEND, settings::CLEAR_ON_SUSPEND_DEFAULT),
         clear_on_screen_lock: clearing

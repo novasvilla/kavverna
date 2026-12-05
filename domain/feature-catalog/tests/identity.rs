@@ -90,3 +90,20 @@ fn nothing_planned_is_installed_by_default() {
         );
     }
 }
+
+/// An absent switch reads as this default, so changing one turns a utility on or off for
+/// everybody who never touched it. Nothing planned is on, and of what is built only the three
+/// that keep or rewrite what somebody copied, or move their pointer, wait to be asked.
+#[test]
+fn the_switch_defaults_are_the_released_ones() {
+    let off = ["clean-url", "clipboard-history", "fan-control", "monitor-alerts", "mouse-jiggle"];
+
+    for feature in Feature::iter() {
+        assert_eq!(
+            feature.describe().switched_on_by_default,
+            !off.contains(&feature.id()),
+            "{} changed its default",
+            feature.id()
+        );
+    }
+}

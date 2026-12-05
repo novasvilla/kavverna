@@ -10,6 +10,10 @@ const fn enable_key(feature: Feature) -> &'static str {
     feature.describe().enable_keys[0]
 }
 
+const fn switched_on_by_default(feature: Feature) -> bool {
+    feature.describe().switched_on_by_default
+}
+
 pub const ALLOW_DISPLAY_SLEEP: &str = "keep-awake.allow-display-sleep";
 pub const RESTORE_ON_START: &str = "keep-awake.restore-on-start";
 pub const MOUSE_JIGGLE: &str = enable_key(Feature::MouseJiggle);
@@ -94,7 +98,7 @@ pub const MONITORING_COLLAPSED_DEFAULT: [&str; 1] = ["ports"];
 pub const PANEL_ON_TOP_DEFAULT: bool = true;
 pub const ALLOW_DISPLAY_SLEEP_DEFAULT: bool = true;
 pub const RESTORE_ON_START_DEFAULT: bool = false;
-pub const MOUSE_JIGGLE_DEFAULT: bool = false;
+pub const MOUSE_JIGGLE_DEFAULT: bool = switched_on_by_default(Feature::MouseJiggle);
 pub const JIGGLE_SHORTEST_DEFAULT: i64 = 2;
 // One of the values the panel's choices can show, so a fresh install marks its current
 // setting instead of lighting nothing.
@@ -105,9 +109,7 @@ pub const JIGGLE_KEYSTROKE_DEFAULT: i64 = 0;
 pub const DEFAULT_MINUTES_DEFAULT: i64 = 0;
 pub const MIDDLE_CLICK_TOGGLE_DEFAULT: bool = false;
 
-/// Off until asked for. A history of everything copied is not something to start keeping on
-/// somebody's behalf.
-pub const CLIPBOARD_ENABLED_DEFAULT: bool = false;
+pub const CLIPBOARD_ENABLED_DEFAULT: bool = switched_on_by_default(Feature::ClipboardHistory);
 pub const CLIPBOARD_LIMIT_DEFAULT: i64 = 50;
 /// Zero keeps entries until the count limit pushes them out, which is how every earlier
 /// release behaved.
@@ -124,8 +126,7 @@ pub const CLEAR_AFTER_SECONDS_DEFAULT: i64 = 0;
 pub const CLEAR_ON_SUSPEND_DEFAULT: bool = false;
 pub const CLEAR_ON_SCREEN_LOCK_DEFAULT: bool = false;
 
-/// Off until asked for: it rewrites what somebody copied, and doing that unasked is rude.
-pub const CLEAN_LINKS_DEFAULT: bool = false;
+pub const CLEAN_LINKS_DEFAULT: bool = switched_on_by_default(Feature::CleanUrl);
 
 /// 0 follows the desktop, 1 is the cavern, 2 is its mouth. Following is the default because
 /// somebody who switched their desktop to light meant it.
@@ -134,7 +135,6 @@ pub const APPEARANCE_DEFAULT: i64 = 0;
 /// The torch is the look Kavverna has always had, so an absent key changes nothing.
 pub const THEME_DEFAULT: &str = "torch";
 
-pub const DICTATION_ENABLED_DEFAULT: bool = true;
 pub const DICTATION_MODEL_DEFAULT: &str = "";
 pub const DICTATION_LANGUAGE_DEFAULT: &str = "es";
 /// -1 picks the card automatically.
@@ -142,7 +142,7 @@ pub const DICTATION_CARD_DEFAULT: i64 = -1;
 pub const DICTATION_SILENCE_DEFAULT: i64 = 5;
 pub const DICTATION_SILENCES: [i64; 4] = [0, 3, 5, 10];
 
-pub const SHELF_EDGE_STRIP_DEFAULT: bool = true;
+pub const SHELF_EDGE_STRIP_DEFAULT: bool = switched_on_by_default(Feature::Shelf);
 /// Parked items are deliberate; a shelf that forgot them at logout would defeat the parking.
 pub const SHELF_KEEP_ACROSS_RESTARTS_DEFAULT: bool = true;
 /// A drag something accepted took the item along, so it leaves; a cancelled drag keeps it.
@@ -173,6 +173,18 @@ pub fn is_installed(feature: Feature) -> bool {
 
 pub fn is_installed_in(prefs: &Preferences, feature: Feature) -> bool {
     feature.is_built() && prefs.bool(&feature.availability_key(), feature.installed_by_default())
+}
+
+/// Installed and its switch on. Themes has no switch to read, its key being the palette chosen,
+/// so being installed is all it takes.
+pub fn switched_on_in(prefs: &Preferences, feature: Feature) -> bool {
+    is_installed_in(prefs, feature)
+        && (feature == Feature::Themes
+            || prefs.bool(enable_key(feature), switched_on_by_default(feature)))
+}
+
+pub fn switched_on(feature: Feature) -> bool {
+    read(|prefs| switched_on_in(prefs, feature))
 }
 
 /// A shared service belongs to more than one feature, so it runs while any of them is here.
@@ -454,6 +466,41 @@ mod tests {
         );
         assert_eq!(card_placed(&order, "storage", "storage"), order);
         assert_eq!(card_placed(&order, "weather", "processor"), order);
+    }
+
+    fn built() -> impl Iterator<Item = Feature> {
+        use strum::IntoEnumIterator;
+        Feature::iter().filter(|feature| feature.is_built())
+    }
+
+    #[test]
+    fn an_absent_key_reads_as_its_default() {
+        let prefs = blank();
+        for feature in built() {
+            let expected = feature == Feature::Themes || switched_on_by_default(feature);
+            assert_eq!(switched_on_in(&prefs, feature), expected, "{}", feature.id());
+        }
+    }
+
+    #[test]
+    fn every_bool_enable_key_switches_its_utility_off() {
+        for feature in built().filter(|feature| *feature != Feature::Themes) {
+            let mut prefs = blank();
+            prefs.set_bool(enable_key(feature), false);
+            assert!(!switched_on_in(&prefs, feature), "{} stayed on", feature.id());
+            prefs.set_bool(enable_key(feature), true);
+            assert!(switched_on_in(&prefs, feature), "{} stayed off", feature.id());
+        }
+    }
+
+    #[test]
+    fn a_removed_utility_is_off_whatever_its_switch_says() {
+        for feature in built() {
+            let mut prefs = blank();
+            prefs.set_bool(enable_key(feature), true);
+            prefs.set_bool(&feature.availability_key(), false);
+            assert!(!switched_on_in(&prefs, feature), "{} ran while removed", feature.id());
+        }
     }
 
     #[test]

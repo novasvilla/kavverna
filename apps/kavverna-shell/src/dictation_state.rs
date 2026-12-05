@@ -504,8 +504,7 @@ pub fn hardware() -> Option<&'static Hardware> {
 }
 
 fn enabled_in(prefs: &Preferences) -> bool {
-    settings::is_installed_in(prefs, Feature::Dictation)
-        && prefs.bool(settings::DICTATION_ENABLED, settings::DICTATION_ENABLED_DEFAULT)
+    settings::switched_on_in(prefs, Feature::Dictation)
 }
 
 /// What a recognizer is loaded for. A change to any of it means loading another.
