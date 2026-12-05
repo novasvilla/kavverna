@@ -8,11 +8,16 @@ Item {
     id: mark
 
     required property var theme
+    property color topColour: mark.theme.markTop
+    property color bottomColour: mark.theme.markBottom
+    /// Height over width of the drawn mark, for a holder that sizes it to fit.
+    readonly property real proportion: outline.height / outline.width
 
     implicitWidth: 38
     implicitHeight: 38
 
     Shape {
+        id: outline
         anchors.centerIn: parent
         // The path's own bounds, from the logo's 512 square.
         width: 373.008
@@ -27,8 +32,8 @@ Item {
                 y1: 0
                 x2: 0
                 y2: 248.664
-                GradientStop { position: 0; color: mark.theme.markTop }
-                GradientStop { position: 1; color: mark.theme.markBottom }
+                GradientStop { position: 0; color: mark.topColour }
+                GradientStop { position: 1; color: mark.bottomColour }
             }
 
             PathSvg {

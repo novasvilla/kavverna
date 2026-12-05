@@ -283,7 +283,7 @@ The smallest slice of the architecture work that dictation stands on. The rest w
       level above a floor or new words from the live pass, since a gated microphone gives exact
       zeros and an ungated one a noise floor.
 
-- [ ] P4b.4 The pill's flame becomes Kavverna's own campfire: the logo's fire
+- [x] P4b.4 The pill's flame becomes Kavverna's own campfire: the logo's fire
       (`docs/assets/logo.svg`, the mark drawn in `main.qml`'s header) animated with the same kind
       of flicker as today's flame, coloured from the theme in use at that moment (Torch, Tide or
       Ember, light or dark) rather than fixed fire colours. Asked by the author after trying the

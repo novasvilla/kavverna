@@ -4,7 +4,7 @@ import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import "../Shared"
 
-/// The pill itself: a capsule holding the torch, the voice and the clock, widening for the
+/// The pill itself: a capsule holding the campfire, the voice and the clock, widening for the
 /// words as they arrive. Knows nothing of windows, so it can be drawn anywhere.
 Item {
     id: capsule
@@ -80,7 +80,7 @@ Item {
     /// Seconds on the one clock that moves the flame, its light and the meter.
     property real time: 0
     property real heat: 0.15
-    readonly property real flicker: 0.9 + 0.1 * torch.wave(capsule.time * 1.3, 7)
+    readonly property real flicker: 0.9 + 0.1 * campfire.wave(capsule.time * 1.3, 7)
 
     onWantedHeatChanged: {
         if (!ticker.running) {
@@ -147,7 +147,7 @@ Item {
     readonly property bool clockShown: !capsule.refused
     readonly property bool hasWords: !capsule.refused
                                      && capsule.settled.length + capsule.tentative.length > 0
-    readonly property int fixedWidth: capsule.inset + torch.implicitWidth + capsule.theme.gapSnug
+    readonly property int fixedWidth: capsule.inset + campfire.implicitWidth + capsule.theme.gapSnug
         + capsule.slotWidth + capsule.trailing
         + (capsule.clockShown ? capsule.theme.gap + timeLabel.implicitWidth : 0)
         + capsule.controlsRoom
@@ -210,12 +210,12 @@ Item {
             border.color: capsule.theme.hairline
         }
 
-        // The torch's light falling across the capsule from its side.
+        // The campfire's light falling across the capsule from its side.
         Shape {
             id: firelight
 
-            readonly property real fromX: torch.x + torch.width / 2
-            readonly property real fromY: torch.y + torch.height * 0.6
+            readonly property real fromX: campfire.x + campfire.baseX
+            readonly property real fromY: campfire.y + campfire.baseY
 
             anchors.fill: parent
             opacity: (0.45 + 0.55 * capsule.heat) * capsule.flicker * (capsule.dim ? 0.35 : 1)
@@ -244,8 +244,8 @@ Item {
             }
         }
 
-        TorchMark {
-            id: torch
+        Campfire {
+            id: campfire
             x: capsule.inset
             anchors.verticalCenter: parent.verticalCenter
             theme: capsule.theme
@@ -257,7 +257,7 @@ Item {
 
         Item {
             id: slot
-            x: torch.x + torch.width + capsule.theme.gapSnug
+            x: campfire.x + campfire.width + capsule.theme.gapSnug
             width: capsule.slotWidth
             height: parent.height
 

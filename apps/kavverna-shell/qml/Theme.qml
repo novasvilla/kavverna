@@ -149,12 +149,18 @@ QtObject {
     readonly property color glow: Qt.alpha(accent, 0.18)
     /// The same wash in ember, behind something that is one press away from losing data.
     readonly property color emberGlow: Qt.alpha(ember, 0.18)
-    /// The light the mark throws while dictation listens: a flame rather than a wash, so it
-    /// is several times brighter than the glow.
-    readonly property color torchlight: Qt.alpha(accent, dark ? 0.55 : 0.42)
+    /// The campfire in the dictation pill: the mark as its hearth and a flame rising from it.
+    /// The torch burns in the designer's two colours; any other palette burns in its own accent
+    /// with its ember at the root.
+    readonly property color fireEdge: designersColours ? "#ffab03" : accent
+    readonly property color fireCore: designersColours ? "#fff612" : Qt.lighter(accent, dark ? 1.3 : 1.6)
+    readonly property color fireBase: designersColours ? "#ffab03" : ember
+    /// The light the campfire throws round itself: a flame rather than a wash, so it is several
+    /// times brighter than the glow.
+    readonly property color torchlight: Qt.alpha(fireEdge, dark ? 0.55 : 0.42)
     /// The same flame's light where it falls across the dictation pill, faint enough that the
     /// words over it keep their contrast.
-    readonly property color firelight: Qt.alpha(accent, dark ? 0.20 : 0.16)
+    readonly property color firelight: Qt.alpha(fireEdge, dark ? 0.20 : 0.16)
     /// The dictation pill floats over somebody else's window: the panel's own ground, a shade
     /// deeper in the dark so it reads as a cave mouth against any window.
     readonly property color pillGround: dark ? Qt.darker(surface, 1.3) : surface

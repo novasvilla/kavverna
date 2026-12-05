@@ -70,10 +70,10 @@ use"):**
   the hidden pill runs no animation (the earlier CPU fix stays).
 - Mark legible at the pill's size (the capsule's current height), on light and dark ground.
 
-- [ ] **Step 1:** Implement; build; run a scratch copy of the pill in a separate D-Bus session
+- [x] **Step 1:** Implement; build; run a scratch copy of the pill in a separate D-Bus session
       (as earlier QML checks did) and take screenshots in Torch, Tide and Ember, light and dark,
       listening and thinking, saved under the plan's workspace for the author.
-- [ ] **Step 2:** Commit: "Burn Kavverna's mark in the dictation pill".
+- [x] **Step 2:** Commit: "Burn Kavverna's mark in the dictation pill".
 
 ### Task 2: Quick toggles (T1)
 

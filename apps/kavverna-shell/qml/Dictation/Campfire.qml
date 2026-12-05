@@ -1,10 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
+import "../Shared"
 
-/// A flame in two tongues, ember round a yellow core, licking on its own and rising with the
-/// voice. Its light is drawn behind it here; the light on the pill is the pill's.
+/// Kavverna's mark as a hearth with a flame in two tongues licking from its top, rising with
+/// the voice, all in the theme's fire. Its light is drawn behind it here; the light on the pill
+/// is the pill's.
 Item {
-    id: torch
+    id: fire
 
     required property var theme
     /// Seconds on the pill's clock. Every wobble is a function of it, so a still clock is a
@@ -16,8 +18,8 @@ Item {
     property real flicker: 1
     property bool dim: false
 
-    implicitWidth: 22
-    implicitHeight: 36
+    implicitWidth: 26
+    implicitHeight: 40
 
     // Sines with incommensurate periods never line up into a visible loop.
     function wave(t, seed) {
@@ -25,26 +27,29 @@ Item {
              + 0.2 * Math.sin(t * 7.3 + seed * 2.3)
     }
 
-    readonly property real baseX: torch.width / 2
-    readonly property real baseY: Math.round(torch.height * 0.8)
-    readonly property real breadth: torch.width * (0.26 + 0.05 * torch.heat)
-    readonly property real reach: torch.height * (0.50 + 0.30 * torch.heat) * torch.flicker
+    readonly property real hearthHeight: fire.width * hearth.proportion
+    readonly property real hearthY: fire.height - fire.hearthHeight
+    readonly property real baseX: fire.width / 2
+    // Halfway down the mark's top bar, which hides the round foot of every tongue.
+    readonly property real baseY: fire.hearthY + fire.hearthHeight * 0.153
+    readonly property real breadth: fire.width * (0.20 + 0.04 * fire.heat)
+    readonly property real reach: fire.baseY * (0.62 + 0.33 * fire.heat) * fire.flicker
 
-    opacity: torch.dim ? torch.theme.gone : 1
+    opacity: fire.dim ? fire.theme.gone : 1
     Behavior on opacity {
-        NumberAnimation { duration: torch.theme.motionCalm }
+        NumberAnimation { duration: fire.theme.motionCalm }
     }
 
     Shape {
         id: glow
 
-        readonly property real size: torch.height * 1.5
+        readonly property real size: fire.height * 1.5
 
-        x: torch.baseX - glow.size / 2
-        y: torch.baseY - glow.size * 0.62
+        x: fire.baseX - glow.size / 2
+        y: fire.baseY - glow.size * 0.62
         width: glow.size
         height: glow.size
-        opacity: (0.45 + 0.55 * torch.heat) * torch.flicker
+        opacity: (0.45 + 0.55 * fire.heat) * fire.flicker
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
@@ -55,9 +60,9 @@ Item {
                 centerRadius: glow.size / 2
                 focalX: glow.size / 2
                 focalY: glow.size / 2
-                GradientStop { position: 0; color: torch.theme.torchlight }
-                GradientStop { position: 0.5; color: Qt.alpha(torch.theme.torchlight, 0.18) }
-                GradientStop { position: 1; color: Qt.alpha(torch.theme.torchlight, 0) }
+                GradientStop { position: 0; color: fire.theme.torchlight }
+                GradientStop { position: 0.5; color: Qt.alpha(fire.theme.torchlight, 0.18) }
+                GradientStop { position: 1; color: Qt.alpha(fire.theme.torchlight, 0) }
             }
 
             PathAngleArc {
@@ -80,16 +85,16 @@ Item {
         property color tipColour
         property color baseColour
 
-        readonly property real t: torch.time
-        readonly property real tipX: torch.baseX + tongue.half * 0.8 * torch.wave(tongue.t * 1.1, tongue.seed)
-        readonly property real tipY: torch.baseY - tongue.tall
-        readonly property real leftEdge: torch.baseX - tongue.half
-        readonly property real rightEdge: torch.baseX + tongue.half
-        readonly property real belly: torch.baseY - tongue.half
+        readonly property real t: fire.time
+        readonly property real tipX: fire.baseX + tongue.half * 0.8 * fire.wave(tongue.t * 1.1, tongue.seed)
+        readonly property real tipY: fire.baseY - tongue.tall
+        readonly property real leftEdge: fire.baseX - tongue.half
+        readonly property real rightEdge: fire.baseX + tongue.half
+        readonly property real belly: fire.baseY - tongue.half
         // Both sides lean together and stay apart by a spread that never reaches zero: two
         // licks moving on their own crossed near the tip and pinched it off into a loose wisp.
-        readonly property real lean: tongue.half * 0.5 * torch.wave(tongue.t * 1.5, tongue.seed + 3)
-        readonly property real spread: tongue.half * (0.3 + 0.12 * torch.wave(tongue.t * 1.3, tongue.seed + 5))
+        readonly property real lean: tongue.half * 0.5 * fire.wave(tongue.t * 1.5, tongue.seed + 3)
+        readonly property real spread: tongue.half * (0.3 + 0.12 * fire.wave(tongue.t * 1.3, tongue.seed + 5))
 
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
@@ -98,7 +103,7 @@ Item {
             strokeWidth: -1
             fillGradient: LinearGradient {
                 x1: 0; y1: tongue.tipY
-                x2: 0; y2: torch.baseY
+                x2: 0; y2: fire.baseY
                 GradientStop { position: 0; color: Qt.alpha(tongue.tipColour, 0.0) }
                 GradientStop { position: 0.22; color: tongue.tipColour }
                 GradientStop { position: 1; color: tongue.baseColour }
@@ -118,9 +123,9 @@ Item {
             // A cubic with its handles a third of the radius past the base reads as a half circle.
             PathCubic {
                 control1X: tongue.rightEdge
-                control1Y: torch.baseY + tongue.half * 0.33
+                control1Y: fire.baseY + tongue.half * 0.33
                 control2X: tongue.leftEdge
-                control2Y: torch.baseY + tongue.half * 0.33
+                control2Y: fire.baseY + tongue.half * 0.33
                 x: tongue.leftEdge
                 y: tongue.belly
             }
@@ -136,27 +141,37 @@ Item {
     }
 
     Tongue {
-        half: torch.breadth
-        tall: torch.reach
+        half: fire.breadth
+        tall: fire.reach
         seed: 0
-        tipColour: torch.theme.ember
-        baseColour: torch.theme.ember
+        tipColour: fire.theme.fireEdge
+        baseColour: fire.theme.fireBase
         opacity: 0.85
     }
 
     Tongue {
-        half: torch.breadth * 0.74
-        tall: torch.reach * 0.78 * (1 + 0.06 * torch.wave(torch.time * 1.7, 4))
+        half: fire.breadth * 0.74
+        tall: fire.reach * 0.78 * (1 + 0.06 * fire.wave(fire.time * 1.7, 4))
         seed: 4
-        tipColour: torch.theme.ember
-        baseColour: torch.theme.markTop
+        tipColour: fire.theme.fireEdge
+        baseColour: fire.theme.fireCore
     }
 
     Tongue {
-        half: torch.breadth * 0.45
-        tall: torch.reach * 0.48 * (1 + 0.08 * torch.wave(torch.time * 2.3, 11))
+        half: fire.breadth * 0.45
+        tall: fire.reach * 0.48 * (1 + 0.08 * fire.wave(fire.time * 2.3, 11))
         seed: 9
-        tipColour: torch.theme.markTop
-        baseColour: torch.theme.markBottom
+        tipColour: fire.theme.fireCore
+        baseColour: fire.theme.fireCore
+    }
+
+    Mark {
+        id: hearth
+        y: fire.hearthY
+        width: fire.width
+        height: fire.hearthHeight
+        theme: fire.theme
+        topColour: fire.theme.fireEdge
+        bottomColour: fire.theme.fireCore
     }
 }
