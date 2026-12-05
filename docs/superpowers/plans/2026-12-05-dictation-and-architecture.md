@@ -381,6 +381,15 @@ the mixer already in the same app). Not committed; each item gets its own decisi
   group; badges for live-capable and translation. More engines than Whisper: NVIDIA Parakeet TDT
   0.6B v3 and Canary 1B v2 (25 European languages, faster), Qwen3-ASR; whisper.cpp 1.9.5 already
   ships a Parakeet runtime, to check before choosing.
+- **Engines beyond Whisper, shortlisted by the author** (models Handy grades A or better in
+  Spanish and English): NVIDIA Parakeet TDT 0.6B v3 and Canary 1B v2, Qwen3-ASR 1.7B, Mistral
+  Voxtral Mini 3B. Handy's grades are not ours: first a throwaway spike measures each against
+  turbo on the author's recordings (`~/.cache/kavverna-spike/voice/voz/`), word error rate and
+  seconds per take on the RTX 5070, as in P0.2. Only a model that beats turbo on accuracy or
+  speed is integrated, one engine at a time, built into the app (D4): Parakeet and Canary through
+  an ONNX runtime (sherpa-onnx) or whisper.cpp's own Parakeet support if it has arrived; Qwen3-ASR
+  and Voxtral through llama.cpp if it supports them by then. Each engine plugs in behind the
+  dictation crate's `Recognizer`.
 - **A newer whisper.cpp**: `whisper-rs` 0.16.0 (the latest published, bundling whisper.cpp 1.8.3)
   lags upstream. Either build a newer whisper.cpp through the `-sys` crate or wait for the
   bindings; measure turbo on the author's card before and after (as in P0.2) and ship it in a
