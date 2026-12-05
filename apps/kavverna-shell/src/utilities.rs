@@ -2,12 +2,14 @@
 
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
-use crate::{agent_usage_state, process_state, settings, vitals_state};
+use crate::{agent_usage_state, mixer_state, process_state, settings, vitals_state};
 use feature_catalog::Feature;
 use preferences::Preferences;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wants {
+    /// One PipeWire session serves the mixer, the output switcher and the microphone tools.
+    pub sound: bool,
     /// `None` with both monitors off, which drops the graphics cards' handles and the history.
     pub sampled: Option<Sampled>,
     pub folds: bool,
@@ -18,6 +20,9 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
     let system = settings::switched_on_in(prefs, Feature::SystemMonitor);
     let network = settings::switched_on_in(prefs, Feature::NetworkMonitor);
     Wants {
+        sound: [Feature::VolumeMixer, Feature::OutputSwitcher, Feature::MicrophoneTools]
+            .into_iter()
+            .any(|feature| settings::switched_on_in(prefs, feature)),
         sampled: (system || network).then_some(Sampled { system, network }),
         folds: system,
         agents: settings::switched_on_in(prefs, Feature::AgentUsage),
@@ -31,6 +36,7 @@ pub fn serve() {
         let mut vitals = Switch::new(vitals_state::start);
         let mut folds = Switch::new(|()| process_state::start());
         let mut agents = Switch::new(|()| agent_usage_state::start());
+        let mut sound = Switch::new(|()| mixer_state::start());
         let mut seen = settings::generation();
         loop {
             // Read and released before following, since a utility that stops or starts may
@@ -39,6 +45,8 @@ pub fn serve() {
             vitals.follow(wants.sampled);
             folds.follow(wants.folds.then_some(()));
             agents.follow(wants.agents.then_some(()));
+            // Last, since connecting holds this thread for half a second.
+            sound.follow(wants.sound.then_some(()));
             seen = settings::wait_for_change(seen);
         }
     });
@@ -84,6 +92,25 @@ mod tests {
 
         switch_off(&mut prefs, Feature::SystemMonitor);
         assert!(!wants_in(&prefs).folds);
+    }
+
+    #[test]
+    fn the_mixer_runs_while_any_sound_utility_is_on() {
+        let mut prefs = blank();
+        assert!(wants_in(&prefs).sound);
+
+        switch_off(&mut prefs, Feature::VolumeMixer);
+        switch_off(&mut prefs, Feature::OutputSwitcher);
+        assert!(wants_in(&prefs).sound, "the microphone tools alone keep it");
+
+        switch_off(&mut prefs, Feature::MicrophoneTools);
+        assert!(!wants_in(&prefs).sound);
+
+        prefs.set_bool(Feature::OutputSwitcher.describe().enable_keys[0], true);
+        assert!(wants_in(&prefs).sound);
+
+        prefs.set_bool(&Feature::OutputSwitcher.availability_key(), false);
+        assert!(!wants_in(&prefs).sound, "a removed utility keeps nothing running");
     }
 
     #[test]

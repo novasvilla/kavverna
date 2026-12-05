@@ -110,7 +110,6 @@ fn main() {
         Feature::CleanUrl,
         Feature::ClipboardTransform,
     ];
-    let sound = [Feature::VolumeMixer, Feature::OutputSwitcher, Feature::MicrophoneTools];
 
     // Not gated on any one utility, unlike everything below it: showing the panel is a shortcut
     // in its own right, and the rest are filtered inside against what is installed.
@@ -123,9 +122,6 @@ fn main() {
     let tray = tray::show();
     if settings::any_installed(&[Feature::KeepAwake, Feature::MouseJiggle]) {
         std::thread::spawn(move || awake_loop::run(requests, tray));
-    }
-    if settings::any_installed(&sound) {
-        std::thread::spawn(|| mixer_state::run(mixer_view::publish));
     }
     if settings::any_installed(&clipboard) {
         std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));

@@ -1,7 +1,8 @@
-use crate::{routes, settings, tray};
+use crate::switch::Running;
+use crate::{mixer_view, routes, settings, tray};
 use sound_mixer::{DeviceRole, MixerCommand, MixerCommands, MixerSnapshot, StreamTarget};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How long a burst of changes may gather before the interface hears of it. A volume drag
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 const SETTLE: Duration = Duration::from_millis(40);
 
 static SNAPSHOT: Mutex<Option<MixerSnapshot>> = Mutex::new(None);
-static COMMANDS: OnceLock<MixerCommands> = OnceLock::new();
+static COMMANDS: Mutex<Option<MixerCommands>> = Mutex::new(None);
 
 fn lock() -> MutexGuard<'static, Option<MixerSnapshot>> {
     SNAPSHOT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -20,12 +21,16 @@ pub fn get() -> MixerSnapshot {
     lock().clone().unwrap_or_default()
 }
 
+fn commands() -> MutexGuard<'static, Option<MixerCommands>> {
+    COMMANDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub fn is_running() -> bool {
-    COMMANDS.get().is_some()
+    commands().is_some()
 }
 
 pub fn send(command: MixerCommand) {
-    match COMMANDS.get() {
+    match commands().as_ref() {
         Some(commands) => commands.send(command),
         None => tracing::warn!("no mixer session, change dropped"),
     }
@@ -136,22 +141,33 @@ fn settle_in_bursts<T>(
     }
 }
 
-pub fn run(on_change: impl Fn()) {
-    let (commands, changes) = match sound_mixer::start() {
+/// Connects here rather than on the mixer's own thread, so the session is registered before
+/// anything can stop it. Costs the switch thread the half second `sound_mixer::start` waits.
+pub fn start() -> Option<Running> {
+    let (session, changes) = match sound_mixer::start() {
         Ok(parts) => parts,
         Err(err) => {
             tracing::error!(%err, "sound mixer unavailable");
-            return;
+            return None;
         }
     };
-
     tracing::info!("sound mixer connected");
+    *commands() = Some(session);
+    Running::spawn("kavverna-mixer", stop, move || run(changes, mixer_view::publish))
+}
 
-    if COMMANDS.set(commands).is_err() {
-        tracing::error!("a mixer session was already running");
-        return;
-    }
+/// Dropping the session's commands ends PipeWire's loop, which closes the connection and the
+/// snapshot channel, and the mixer's loop with it. With no snapshot the microphone is not known
+/// to be muted, so a dictation goes ahead as it would with no mixer at all.
+fn stop() {
+    let session = commands().take();
+    drop(session);
+    *lock() = None;
+    mixer_view::publish();
+    tray::refresh();
+}
 
+fn run(changes: Receiver<MixerSnapshot>, on_change: impl Fn()) {
     let mut inputs_before: Vec<String> = Vec::new();
     let mut outputs_before: Vec<String> = Vec::new();
     let mut stream_ids_before: Vec<u32> = Vec::new();
@@ -263,6 +279,27 @@ mod tests {
     #[test]
     fn no_inputs_known_never_stops_a_dictation() {
         assert!(!default_muted([]));
+    }
+
+    #[test]
+    fn with_the_mixer_switched_off_the_microphone_is_not_known_to_be_muted() {
+        let microphone = sound_mixer::AudioDevice {
+            node_id: 7,
+            role: DeviceRole::Input,
+            name: HEADSET.into(),
+            description: "Headset".into(),
+            serial: 70,
+            volume: sound_mixer::Volume::default(),
+            muted: true,
+            is_default: true,
+        };
+        *lock() = Some(MixerSnapshot { inputs: vec![microphone], ..Default::default() });
+        assert!(default_input_muted());
+
+        stop();
+
+        assert!(!default_input_muted(), "dictation goes ahead rather than trusting a stale mute");
+        assert!(!is_running());
     }
 
     #[test]
