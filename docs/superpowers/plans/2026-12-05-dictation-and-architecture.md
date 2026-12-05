@@ -266,6 +266,11 @@ dictations. A port to Windows, mentioned by the author as "later".
 - 2026-12-05: plan written. P0 in progress.
 - 2026-12-05: P0.2 and P0.3 done. Vulkan confirmed (C1), turbo is the default model.
 - 2026-12-05: P0.4 passed, C6 confirmed. Fake input needs no daemon and no uinput access.
+- 2026-12-05: core API settled during review: the session hands the recognizer back
+  (`finish` -> text plus recognizer), `WhisperRecognizer::load` takes the Silero VAD path,
+  whisper-rs 0.16 bundles whisper.cpp 1.8.3 and needs three workarounds (raw abort callback,
+  standalone VAD with timestamp mapping, a process-wide load mutex), and CI must install the
+  Vulkan build headers before this branch reaches main.
 - 2026-12-05: the author chose `Meta+H` for dictation (D12).
 - 2026-12-05: dictation core done (8 tasks, reviewed). Part 3's wiring consolidation (A1) moves
   after dictation reaches the app, so the author can dictate sooner; dictation is wired with
