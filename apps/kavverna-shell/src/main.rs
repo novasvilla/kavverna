@@ -15,6 +15,7 @@ mod clipboard_view;
 mod command;
 mod dictation_delivery;
 mod dictation_state;
+mod dictation_view;
 mod features_view;
 mod jiggle_state;
 mod launch_at_login;
@@ -141,21 +142,7 @@ fn main() {
         });
     }
     if settings::is_installed(Feature::Dictation) {
-        std::thread::spawn(|| {
-            dictation_state::run(|| {
-                let now = dictation_state::get();
-                tracing::trace!(
-                    phase = ?now.phase,
-                    settled = now.settled,
-                    tentative = now.tentative,
-                    level = now.level,
-                    silent = now.silent,
-                    elapsed = ?now.elapsed,
-                    output = now.output,
-                    "dictation"
-                );
-            })
-        });
+        std::thread::spawn(|| dictation_state::run(dictation_view::publish));
     }
     if settings::is_installed(Feature::Shelf) {
         shelf_state::prepare();

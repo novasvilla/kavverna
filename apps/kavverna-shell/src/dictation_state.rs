@@ -60,7 +60,6 @@ pub struct Snapshot {
 pub enum Command {
     KeyPressed,
     KeyReleased,
-    #[expect(dead_code, reason = "sent by the dictation pill")]
     Cancel,
 }
 

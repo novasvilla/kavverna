@@ -149,6 +149,9 @@ QtObject {
     readonly property color glow: Qt.alpha(accent, 0.18)
     /// The same wash in ember, behind something that is one press away from losing data.
     readonly property color emberGlow: Qt.alpha(ember, 0.18)
+    /// The light the mark throws while dictation listens: a flame rather than a wash, so it
+    /// is several times brighter than the glow.
+    readonly property color torchlight: Qt.alpha(accent, dark ? 0.55 : 0.42)
 
     readonly property color primaryText: shade.primaryText
     readonly property color secondaryText: shade.secondaryText
