@@ -52,8 +52,8 @@ pub fn publish_on_open() {
 }
 
 /// Starts every utility; a removed one never starts. The clipboard, dictation and the shelf start
-/// once when installed and follow their own settings; the rest follow their switch on a thread of their own, so a
-/// utility that takes a while to stop holds up nobody but that thread.
+/// once when installed and follow their own settings. The rest follow their switch on a thread of
+/// their own, so a utility that takes a while to stop holds up nobody but that thread.
 pub fn serve(bus: tokio::runtime::Handle) {
     // Not gated on any one utility: showing the panel is a shortcut in its own right, and the
     // rest are filtered inside against what is installed.
