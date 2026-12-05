@@ -15,6 +15,7 @@ members = [
     "features/shelf",
     "features/sound-mixer",
     "features/system-monitor",
+    "features/updates",
     "network/https-download",
 ]
 
@@ -85,6 +86,10 @@ whisper-rs = { version = "0.16", features = ["vulkan", "tracing_backend", "raw-a
 # out, and gzip stays off because a ranged resume must count raw bytes.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 sha2 = "0.11.3"
+
+# Release packages are signed in minisign's ed25519 format. `minisign` only signs in tests.
+minisign-verify = "0.3.0"
+minisign = "0.10.0"
 
 # Diagnostics
 thiserror = "2.0.20"

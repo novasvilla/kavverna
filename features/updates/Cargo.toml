@@ -1,0 +1,18 @@
+[package]
+name = "updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+https-download.workspace = true
+minisign-verify.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+minisign.workspace = true
+tempfile.workspace = true
