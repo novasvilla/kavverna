@@ -75,6 +75,22 @@ pub fn main_device() -> Device {
     device
 }
 
+/// Memory of the card `main_device` picks, only when it is discrete.
+pub fn main_card_memory() -> Option<u64> {
+    discrete_memory(&cards())
+}
+
+/// An integrated card's figure is the system's memory, which says nothing about room for a model.
+fn discrete_memory(cards: &[Card]) -> Option<u64> {
+    match pick(cards) {
+        Device::Gpu(index) => cards
+            .iter()
+            .find(|card| card.index == index && !card.integrated)
+            .map(|card| card.memory as u64),
+        Device::Cpu => None,
+    }
+}
+
 /// An integrated card reports the system's memory as its own, so memory only ranks cards of a kind.
 fn pick(cards: &[Card]) -> Device {
     cards
@@ -287,6 +303,17 @@ mod tests {
     #[test]
     fn no_card_means_the_processor() {
         assert_eq!(pick(&[]), Device::Cpu);
+    }
+
+    #[test]
+    fn memory_is_read_from_the_discrete_card_in_use() {
+        assert_eq!(discrete_memory(&[card(0, true, 46), card(1, false, 12)]), Some(12 << 30));
+    }
+
+    #[test]
+    fn an_integrated_card_has_no_memory_of_its_own() {
+        assert_eq!(discrete_memory(&[card(0, true, 46)]), None);
+        assert_eq!(discrete_memory(&[]), None);
     }
 
     #[test]

@@ -80,6 +80,11 @@ hound = "3.5.1"
 # Speech recognition
 whisper-rs = { version = "0.16", features = ["vulkan", "tracing_backend", "raw-api"] }
 
+# Model downloads, the only network code. rustls with bundled roots keeps OpenSSL out, and gzip
+# stays off because a ranged resume must count raw bytes.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+sha2 = "0.11.3"
+
 # Diagnostics
 thiserror = "2.0.20"
 tracing = "0.1.44"

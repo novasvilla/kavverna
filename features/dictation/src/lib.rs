@@ -3,6 +3,7 @@
 pub mod agreement;
 mod engine;
 mod microphone;
+mod models;
 pub mod punctuation;
 mod recognizer;
 mod session;
@@ -12,11 +13,14 @@ mod whisper;
 
 pub use engine::Engine;
 pub use microphone::Microphone;
+pub use models::{
+    CATALOGUE, DownloadError, MODEL_SOURCE, Model, ModelStore, VAD, VAD_SOURCE, download, recommend,
+};
 pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};
 pub use source::{AudioSource, WavSource};
 pub use vocabulary::Vocabulary;
-pub use whisper::{Card, Device, WhisperRecognizer, cards, main_device};
+pub use whisper::{Card, Device, WhisperRecognizer, cards, main_card_memory, main_device};
 
 use std::time::Duration;
 
