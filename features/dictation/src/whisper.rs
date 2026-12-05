@@ -38,6 +38,7 @@ pub struct Card {
 }
 
 /// Every graphics card whisper.cpp sees, indexed the way `Device::Gpu` expects.
+/// Read from ggml's registry because `whisper_rs::vulkan` cannot tell an integrated card apart.
 pub fn cards() -> Vec<Card> {
     let mut cards = Vec::new();
     // SAFETY: ggml's device registry is static and these calls only read from it.
@@ -121,6 +122,7 @@ impl WhisperRecognizer {
         self
     }
 
+    /// whisper-rs decodes through `whisper_full_with_state`, which ignores the VAD in `FullParams`.
     fn speech(&mut self, audio: &[f32]) -> Result<Speech, DictationError> {
         let Some(vad) = &mut self.vad else {
             return Ok(Speech::whole(audio));
@@ -179,6 +181,7 @@ impl Recognizer for WhisperRecognizer {
         if !prompt.is_empty() {
             params.set_initial_prompt(prompt);
         }
+        // whisper-rs's `set_abort_callback_safe` casts its boxed closure to the wrong type, hence raw.
         // SAFETY: the flag is an `Arc` owned by `self`, alive for the whole `full` call that reads it.
         unsafe {
             params.set_abort_callback(Some(raised));

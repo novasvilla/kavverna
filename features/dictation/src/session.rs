@@ -35,15 +35,15 @@ pub struct Progress {
 /// One dictation, from the first sample recorded to the text it returns.
 pub struct Dictation {
     stop: Sender<()>,
-    worker: JoinHandle<Result<Recording, DictationError>>,
+    worker: JoinHandle<Recording>,
     language: String,
     vocabulary: Vocabulary,
 }
 
+/// The recognizer comes back even when recording failed, so the model stays loaded.
 struct Recording {
-    audio: Vec<f32>,
     recognizer: Box<dyn Recognizer>,
-    prompt: String,
+    recorded: Result<(Vec<f32>, String), DictationError>,
 }
 
 impl Dictation {
@@ -77,28 +77,45 @@ impl Dictation {
     }
 
     /// Stops recording and decodes the whole recording once, which is what the user gets.
-    pub fn finish(self) -> Result<String, DictationError> {
+    /// The recognizer is handed back for the next dictation; `None` only if the worker panicked.
+    pub fn finish(self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
         let Dictation { stop, worker, language, vocabulary } = self;
-        let Recording { audio, mut recognizer, prompt } = stop_recording(&stop, worker)?;
-        if !worth_decoding(&audio) {
-            return Ok(String::new());
-        }
-        let text = joined(&recognizer.transcribe(&audio, &prompt)?);
-        Ok(shaped(&text, &language, &vocabulary))
+        let Recording { mut recognizer, recorded } = match stop_recording(&stop, worker) {
+            Ok(recording) => recording,
+            Err(error) => return (Err(error), None),
+        };
+        let text = recorded.and_then(|(audio, prompt)| {
+            if !worth_decoding(&audio) {
+                return Ok(String::new());
+            }
+            let text = joined(&recognizer.transcribe(&audio, &prompt)?);
+            Ok(shaped(&text, &language, &vocabulary))
+        });
+        (text, Some(recognizer))
     }
 
-    pub fn cancel(self) {
-        let _ = stop_recording(&self.stop, self.worker);
+    /// `None` only if the worker panicked.
+    pub fn cancel(self) -> Option<Box<dyn Recognizer>> {
+        stop_recording(&self.stop, self.worker).ok().map(|recording| recording.recognizer)
     }
 }
 
 /// Joins the worker, so no live pass still holds the recognizer once this returns.
+/// A panic stays on the worker: a broken dictation must not take the tray down with it.
 fn stop_recording(
     stop: &Sender<()>,
-    worker: JoinHandle<Result<Recording, DictationError>>,
+    worker: JoinHandle<Recording>,
 ) -> Result<Recording, DictationError> {
     let _ = stop.send(());
-    worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    worker.join().map_err(|panic| {
+        let reason = panic
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        tracing::error!("dictation worker panicked: {reason}");
+        DictationError::Recognizer(format!("dictation stopped unexpectedly: {reason}"))
+    })
 }
 
 struct Live {
@@ -129,11 +146,19 @@ struct Pass {
 }
 
 impl Live {
-    fn run(
-        mut self,
+    fn run(mut self, stopped: &Receiver<()>, on_progress: impl Fn(Progress)) -> Recording {
+        let recorded = self.record(stopped, on_progress);
+        Recording {
+            recognizer: self.recognizer,
+            recorded: recorded.map(|()| (self.audio, self.prompt)),
+        }
+    }
+
+    fn record(
+        &mut self,
         stopped: &Receiver<()>,
         on_progress: impl Fn(Progress),
-    ) -> Result<Recording, DictationError> {
+    ) -> Result<(), DictationError> {
         loop {
             if self.audio.len() > self.decoded && self.last_pass.elapsed() >= self.live_every {
                 self.pass()?;
@@ -144,8 +169,7 @@ impl Live {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        self.source.drain(&mut self.audio)?;
-        Ok(Recording { audio: self.audio, recognizer: self.recognizer, prompt: self.prompt })
+        self.source.drain(&mut self.audio)
     }
 
     fn pass(&mut self) -> Result<(), DictationError> {

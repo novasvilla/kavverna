@@ -1,5 +1,6 @@
 use dictation::{
-    AudioSource, Config, Dictation, DictationError, Progress, Recognizer, Segment, Vocabulary,
+    AudioSource, Config, Dictation, DictationError, Engine, Progress, Recognizer, Segment,
+    Vocabulary,
 };
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver};
@@ -199,14 +200,14 @@ fn live_words_are_shaped_like_the_final_text() {
 fn silence_and_short_audio_skip_the_recognizer() {
     let (recognizer, calls) = scripted(vec![]);
     let (dictation, _progress) = start(config(Duration::ZERO), chunks(vec![tone(0.2)]), recognizer);
-    assert_eq!(dictation.finish().unwrap(), "");
+    assert_eq!(dictation.finish().0.unwrap(), "");
     assert!(calls.lengths().is_empty());
 
     let (recognizer, calls) = scripted(vec![]);
     let zeros = chunks(vec![vec![0.0; 3 * RATE]]);
     let (dictation, progress) = start(config(Duration::ZERO), zeros, recognizer);
     wait_for(&progress, |p| p.silent);
-    assert_eq!(dictation.finish().unwrap(), "");
+    assert_eq!(dictation.finish().0.unwrap(), "");
     assert!(calls.lengths().is_empty());
 }
 
@@ -226,7 +227,7 @@ fn finish_decodes_everything_once_and_shapes_it() {
     let config = Config { vocabulary, ..config(NEVER) };
     let (dictation, _progress) = start(config, chunks(vec![tone(4.0)]), recognizer);
 
-    assert_eq!(dictation.finish().unwrap(), "sobre Kavverna, y PipeWire.");
+    assert_eq!(dictation.finish().0.unwrap(), "sobre Kavverna, y PipeWire.");
     assert_eq!(calls.lengths(), vec![4 * RATE]);
     assert_eq!(calls.prompts(), vec!["Kavverna, PipeWire.".to_owned()]);
 }
@@ -235,6 +236,88 @@ fn finish_decodes_everything_once_and_shapes_it() {
 fn cancel_returns_without_a_final_pass() {
     let (recognizer, calls) = scripted(vec![]);
     let (dictation, _progress) = start(config(NEVER), chunks(vec![tone(4.0)]), recognizer);
-    dictation.cancel();
+    assert!(dictation.cancel().is_some());
     assert!(calls.lengths().is_empty());
+}
+
+#[test]
+fn the_recognizer_finish_returns_serves_the_next_dictation() {
+    let (recognizer, calls) = scripted(vec![]);
+    let (first, _progress) = start(config(NEVER), chunks(vec![tone(2.0)]), recognizer);
+    let (text, recognizer) = first.finish();
+    assert_eq!(text.unwrap(), "pass 0");
+
+    let (second, _progress) =
+        start(config(NEVER), chunks(vec![tone(2.0)]), recognizer.expect("handed back"));
+    let (text, recognizer) = second.finish();
+    assert_eq!(text.unwrap(), "pass 1", "the call count carried over");
+    assert!(recognizer.is_some());
+    assert_eq!(calls.lengths().len(), 2);
+}
+
+/// Fails every live pass, so the recording ends in an error.
+struct Failing;
+
+impl Recognizer for Failing {
+    fn transcribe(&mut self, _: &[f32], _: &str) -> Result<Vec<Segment>, DictationError> {
+        Err(DictationError::Recognizer("broken".into()))
+    }
+}
+
+#[test]
+fn a_failed_recording_still_hands_the_recognizer_back() {
+    let (dictation, _progress) =
+        start(config(Duration::ZERO), chunks(vec![tone(2.0)]), Box::new(Failing));
+    let (text, recognizer) = dictation.finish();
+    assert!(text.is_err());
+    assert!(recognizer.is_some());
+}
+
+/// Panics on its first pass, as a broken recognizer would, after saying it got there.
+struct Panicking(mpsc::Sender<()>);
+
+impl Recognizer for Panicking {
+    fn transcribe(&mut self, _: &[f32], _: &str) -> Result<Vec<Segment>, DictationError> {
+        let _ = self.0.send(());
+        panic!("recognizer panicked");
+    }
+}
+
+/// Starts a dictation whose worker has already panicked by the time this returns.
+fn panicked() -> Dictation {
+    let (entered, reached) = mpsc::channel();
+    let source = chunks(vec![tone(2.0)]);
+    let (dictation, _progress) =
+        start(config(Duration::ZERO), source, Box::new(Panicking(entered)));
+    reached.recv_timeout(Duration::from_secs(30)).expect("no live pass ran");
+    dictation
+}
+
+#[test]
+fn a_panicking_worker_is_reported_rather_than_raised() {
+    let (text, recognizer) = panicked().finish();
+    assert!(matches!(text, Err(DictationError::Recognizer(_))), "{text:?}");
+    assert!(recognizer.is_none());
+    assert!(panicked().cancel().is_none());
+}
+
+#[test]
+fn an_engine_loads_once_across_two_dictations() {
+    let loads = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&loads);
+    let mut engine = Engine::new(
+        move || {
+            *counted.lock().unwrap() += 1;
+            Ok(scripted(vec![]).0)
+        },
+        Engine::IDLE,
+    );
+    for _ in 0..2 {
+        let recognizer = engine.take().unwrap();
+        let (dictation, _progress) = start(config(NEVER), chunks(vec![tone(2.0)]), recognizer);
+        let (text, recognizer) = dictation.finish();
+        text.unwrap();
+        engine.give_back(recognizer.unwrap(), Instant::now());
+    }
+    assert_eq!(*loads.lock().unwrap(), 1);
 }
