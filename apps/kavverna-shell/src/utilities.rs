@@ -1,29 +1,43 @@
 //! The one place that names which utility runs on which switch.
 
 use crate::switch::Switch;
-use crate::{agent_usage_state, settings};
+use crate::vitals_state::Sampled;
+use crate::{agent_usage_state, process_state, settings, vitals_state};
 use feature_catalog::Feature;
 use preferences::Preferences;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wants {
+    /// `None` with both monitors off, which drops the graphics cards' handles and the history.
+    pub sampled: Option<Sampled>,
+    pub folds: bool,
     pub agents: bool,
 }
 
 pub fn wants_in(prefs: &Preferences) -> Wants {
-    Wants { agents: settings::switched_on_in(prefs, Feature::AgentUsage) }
+    let system = settings::switched_on_in(prefs, Feature::SystemMonitor);
+    let network = settings::switched_on_in(prefs, Feature::NetworkMonitor);
+    Wants {
+        sampled: (system || network).then_some(Sampled { system, network }),
+        folds: system,
+        agents: settings::switched_on_in(prefs, Feature::AgentUsage),
+    }
 }
 
 /// Starts what is switched on, then follows every settings write on a thread of its own, so a
 /// utility that takes a while to stop holds up nobody but this thread.
 pub fn serve() {
     let spawned = std::thread::Builder::new().name("kavverna-switch".to_owned()).spawn(|| {
+        let mut vitals = Switch::new(vitals_state::start);
+        let mut folds = Switch::new(|()| process_state::start());
         let mut agents = Switch::new(|()| agent_usage_state::start());
         let mut seen = settings::generation();
         loop {
             // Read and released before following, since a utility that stops or starts may
             // read the settings itself.
             let wants = settings::read(wants_in);
+            vitals.follow(wants.sampled);
+            folds.follow(wants.folds.then_some(()));
             agents.follow(wants.agents.then_some(()));
             seen = settings::wait_for_change(seen);
         }
@@ -41,12 +55,43 @@ mod tests {
         Preferences::load_from("/nonexistent/kavverna-test/settings.json")
     }
 
+    fn switch_off(prefs: &mut Preferences, feature: Feature) {
+        prefs.set_bool(feature.describe().enable_keys[0], false);
+    }
+
+    #[test]
+    fn the_sampler_restarts_when_network_monitoring_changes() {
+        let mut prefs = blank();
+        let both = wants_in(&prefs).sampled;
+        assert_eq!(both, Some(Sampled { system: true, network: true }));
+
+        switch_off(&mut prefs, Feature::NetworkMonitor);
+        let system_only = wants_in(&prefs).sampled;
+        assert_eq!(system_only, Some(Sampled { system: true, network: false }));
+        assert_ne!(both, system_only, "a changed pair is what restarts the sampler");
+
+        switch_off(&mut prefs, Feature::SystemMonitor);
+        assert_eq!(wants_in(&prefs).sampled, None);
+    }
+
+    #[test]
+    fn the_folds_go_with_the_system_monitor_alone() {
+        let mut prefs = blank();
+        assert!(wants_in(&prefs).folds);
+
+        switch_off(&mut prefs, Feature::NetworkMonitor);
+        assert!(wants_in(&prefs).folds);
+
+        switch_off(&mut prefs, Feature::SystemMonitor);
+        assert!(!wants_in(&prefs).folds);
+    }
+
     #[test]
     fn agent_usage_follows_its_switch() {
         let mut prefs = blank();
         assert!(wants_in(&prefs).agents);
 
-        prefs.set_bool(Feature::AgentUsage.describe().enable_keys[0], false);
+        switch_off(&mut prefs, Feature::AgentUsage);
         assert!(!wants_in(&prefs).agents);
     }
 }

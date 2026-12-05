@@ -130,16 +130,6 @@ fn main() {
     if settings::any_installed(&clipboard) {
         std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
     }
-    if settings::any_installed(&[Feature::SystemMonitor, Feature::NetworkMonitor]) {
-        std::thread::spawn(|| {
-            vitals_state::run(std::time::Duration::from_secs(2), vitals_view::publish)
-        });
-    }
-    if settings::is_installed(Feature::SystemMonitor) {
-        std::thread::spawn(|| {
-            process_state::run(std::time::Duration::from_secs(2), process_view::publish)
-        });
-    }
     if settings::is_installed(Feature::Dictation) {
         std::thread::spawn(|| dictation_state::run(dictation_view::publish));
     }

@@ -7,7 +7,8 @@
 //! here rather than in QML, so it can be held still under the pointer and changed only when a
 //! change is real, and both rules are tested without a display.
 
-use crate::panel;
+use crate::switch::Running;
+use crate::{panel, process_view};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -732,10 +733,26 @@ impl Worker {
     }
 }
 
-/// Samples the open fold every `tick` while the panel shows, and nothing at all otherwise.
-pub fn run(tick: Duration, on_change: fn()) {
+const TICK: Duration = Duration::from_secs(2);
+
+pub fn start() -> Option<Running> {
     let (sender, messages): (Sender<Message>, Receiver<Message>) = std::sync::mpsc::channel();
     *held(&MESSAGES) = Some(sender);
+    Running::spawn("kavverna-procs", stop, || run(TICK, messages, process_view::publish))
+}
+
+/// Dropping the one sender wakes the worker, idle or between samples, and ends it. An open fold
+/// closes with it, so the page does not come back to a fold that measures nothing.
+fn stop() {
+    *held(&MESSAGES) = None;
+    *held(&WANTED) = Wanted::default();
+    *held(&SHOWN_NOW) = None;
+    *held(&FEEDBACK) = None;
+    process_view::publish();
+}
+
+/// Samples the open fold every `tick` while the panel shows, and nothing at all otherwise.
+fn run(tick: Duration, messages: Receiver<Message>, on_change: fn()) {
     let mut worker = Worker {
         plain: ProcessSampler::without_graphics(),
         cards: None,
@@ -1090,6 +1107,19 @@ pub fn listening_ports_json() -> String {
 mod tests {
     use super::*;
     use system_monitor::{Member, SocketHolder};
+
+    #[test]
+    fn switching_the_folds_off_ends_the_worker_and_closes_the_fold() {
+        let running = start().expect("the worker starts");
+        assert!(send(Message::Look), "a running worker takes messages");
+        held(&WANTED).resource = Some(Resource::Memory);
+
+        drop(running);
+
+        assert!(!send(Message::Look));
+        assert_eq!(wanted_resource(), None);
+        assert_eq!(get(), Shown::default());
+    }
 
     fn sample(figures: &[(&str, f64)]) -> Vec<(String, Measure)> {
         figures

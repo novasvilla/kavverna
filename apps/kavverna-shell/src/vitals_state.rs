@@ -1,7 +1,7 @@
-use crate::{panel, settings};
-use feature_catalog::Feature;
+use crate::switch::Running;
+use crate::{panel, vitals_view};
 use std::collections::VecDeque;
-use std::sync::mpsc::{RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use system_monitor::{Processor, Vitals, Vitalsigns};
@@ -16,7 +16,16 @@ const KEPT: usize = 60;
 /// rate, so the reading shown the moment the panel opens still carries its rates.
 const HIDDEN: Duration = Duration::from_secs(8);
 
-/// Lets an opening panel cut a hidden wait short.
+const TICK: Duration = Duration::from_secs(2);
+
+/// Which of the two monitors the sampler reads for. A change to either opens it afresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sampled {
+    pub system: bool,
+    pub network: bool,
+}
+
+/// Lets an opening panel cut a hidden wait short, and its going stops the sampler.
 static WAKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 static LATEST: Mutex<Option<Vitals>> = Mutex::new(None);
@@ -107,22 +116,34 @@ pub fn wake() {
     }
 }
 
-/// Samples every `tick` while the panel is open and every `HIDDEN` while it is not, and pushes
-/// to the interface only while it is open; the panel takes the latest reading as it opens.
-/// Load is a difference between readings, so the first sample only establishes a baseline.
-pub fn run(tick: Duration, on_change: impl Fn()) {
-    let mut vitals = Vitalsigns::for_features(
-        settings::is_installed(Feature::SystemMonitor),
-        settings::is_installed(Feature::NetworkMonitor),
-    );
-    *PROCESSOR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-        Some(vitals.processor().clone());
-    tracing::info!(processor = %vitals.processor().name, "vitals sampler started");
-
+pub fn start(sampled: Sampled) -> Option<Running> {
     let (sender, wakes) = std::sync::mpsc::channel();
     if let Ok(mut held) = WAKE.lock() {
         *held = Some(sender);
     }
+    Running::spawn("kavverna-vitals", stop, move || run(sampled, TICK, wakes, vitals_view::publish))
+}
+
+/// Dropping the sender wakes the sampler out of its wait to find nobody left to sample for.
+/// With it go the graphics cards' handles, the processor reader and the history.
+fn stop() {
+    if let Ok(mut held) = WAKE.lock() {
+        *held = None;
+    }
+    *lock() = None;
+    *PROCESSOR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    *history_lock() = None;
+    vitals_view::publish();
+}
+
+/// Samples every `tick` while the panel is open and every `HIDDEN` while it is not, and pushes
+/// to the interface only while it is open; the panel takes the latest reading as it opens.
+/// Load is a difference between readings, so the first sample only establishes a baseline.
+fn run(sampled: Sampled, tick: Duration, wakes: Receiver<()>, on_change: impl Fn()) {
+    let mut vitals = Vitalsigns::for_features(sampled.system, sampled.network);
+    *PROCESSOR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        Some(vitals.processor().clone());
+    tracing::info!(processor = %vitals.processor().name, ?sampled, "vitals sampler started");
 
     let mut last: Option<Instant> = None;
     loop {
@@ -132,7 +153,7 @@ pub fn run(tick: Duration, on_change: impl Fn()) {
             if now < due {
                 // A wake only sends the loop round again to look at the panel afresh.
                 if let Err(RecvTimeoutError::Disconnected) = wakes.recv_timeout(due - now) {
-                    std::thread::sleep(due - now);
+                    return;
                 }
                 continue;
             }
