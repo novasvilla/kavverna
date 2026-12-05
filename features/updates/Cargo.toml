@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 https-download.workspace = true
+libc.workspace = true
 minisign-verify.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

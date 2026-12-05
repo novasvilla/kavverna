@@ -162,6 +162,9 @@ impl From<https_download::DownloadError> for DownloadError {
             Transfer::Insecure => Self::Insecure,
             Transfer::Cancelled => Self::Cancelled,
             Transfer::Disk(error) => Self::Disk(error),
+            other @ (Transfer::TooLarge(_) | Transfer::TimedOut) => {
+                Self::Network(other.to_string())
+            }
         }
     }
 }
@@ -179,7 +182,15 @@ pub fn download(
     fs::create_dir_all(&store.0)?;
     fs::set_permissions(&store.0, fs::Permissions::from_mode(0o700))?;
     let url = format!("{base_url}{}", model.file);
-    https_download::download(&url, &store.part(model), Some(model.bytes), progress, cancel)?;
+    https_download::download(
+        &url,
+        &store.part(model),
+        Some(model.bytes),
+        Some(model.bytes),
+        None,
+        progress,
+        cancel,
+    )?;
     install(store, model)
 }
 

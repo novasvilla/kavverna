@@ -3633,6 +3633,7 @@ name = "updates"
 version = "0.6.0"
 dependencies = [
  "https-download",
+ "libc",
  "minisign",
  "minisign-verify",
  "serde",

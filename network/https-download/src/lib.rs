@@ -3,7 +3,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
@@ -17,6 +17,10 @@ pub enum DownloadError {
     Insecure,
     #[error("the download was cancelled")]
     Cancelled,
+    #[error("the download is larger than {0} bytes")]
+    TooLarge(u64),
+    #[error("the download took too long")]
+    TimedOut,
     #[error("could not write the download: {0}")]
     Disk(#[from] io::Error),
 }
@@ -34,17 +38,41 @@ impl From<ureq::Error> for DownloadError {
 const CHUNK: usize = 64 * 1024;
 
 /// Fetches `url` into `part`, resuming what it already holds. With `expected_bytes` the transfer
-/// stops there, and a part already that long is left alone without a request. `progress` gets
-/// bytes held and bytes expected, 0 when neither the caller nor the server knows. Only https is
-/// followed, redirects included. Checking what arrived is the caller's job.
+/// stops there, and a part already that long is left alone without a request. A file past
+/// `max_bytes` is refused and its part deleted; past `deadline` the transfer stops and keeps its
+/// part. `progress` gets bytes held and bytes expected, 0 when neither the caller nor the server
+/// knows. Only https is followed, redirects included. Checking what arrived is the caller's job.
 pub fn download(
     url: &str,
     part: &Path,
     expected_bytes: Option<u64>,
+    max_bytes: Option<u64>,
+    deadline: Option<Duration>,
     mut progress: impl FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
-    transfer(url, part, expected_bytes, &mut progress, cancel, true)
+    let bounds = Bounds {
+        expected: expected_bytes,
+        max: max_bytes,
+        deadline: deadline.map(|budget| Instant::now() + budget),
+    };
+    transfer(url, part, &bounds, &mut progress, cancel, true)
+}
+
+struct Bounds {
+    expected: Option<u64>,
+    max: Option<u64>,
+    deadline: Option<Instant>,
+}
+
+impl Bounds {
+    fn overdue(&self) -> bool {
+        self.deadline.is_some_and(|deadline| Instant::now() >= deadline)
+    }
+
+    fn exceeded_by(&self, bytes: u64) -> Option<u64> {
+        self.max.filter(|&max| bytes > max)
+    }
 }
 
 /// Sends one HEAD to `url` without following a redirect and returns where it points.
@@ -87,13 +115,14 @@ fn redirect_of(url: &str, https_only: bool) -> Result<String, DownloadError> {
 fn transfer(
     url: &str,
     part: &Path,
-    expected: Option<u64>,
+    bounds: &Bounds,
     progress: &mut impl FnMut(u64, u64),
     cancel: &AtomicBool,
     https_only: bool,
 ) -> Result<(), DownloadError> {
+    let expected = bounds.expected;
     let mut held = fs::metadata(part).map_or(0, |meta| meta.len());
-    if expected.is_some_and(|expected| held > expected) {
+    if expected.is_some_and(|expected| held > expected) || bounds.exceeded_by(held).is_some() {
         fs::remove_file(part)?;
         held = 0;
     }
@@ -101,7 +130,7 @@ fn transfer(
     if expected.is_some_and(|expected| held == expected) {
         return Ok(());
     }
-    held = fetch(url, part, expected, held, progress, cancel, https_only)?;
+    held = fetch(url, part, bounds, held, progress, cancel, https_only)?;
     if expected.is_some_and(|expected| held < expected) {
         return Err(DownloadError::Interrupted);
     }
@@ -111,24 +140,34 @@ fn transfer(
 fn fetch(
     url: &str,
     part: &Path,
-    expected: Option<u64>,
+    bounds: &Bounds,
     mut held: u64,
     progress: &mut impl FnMut(u64, u64),
     cancel: &AtomicBool,
     https_only: bool,
 ) -> Result<u64, DownloadError> {
+    let expected = bounds.expected;
     let mut request = agent(https_only, 10).get(url);
     if held > 0 {
         request = request.header("Range", format!("bytes={held}-"));
     }
-    let mut response = request.call()?;
+    if let Some(deadline) = bounds.deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(DownloadError::TimedOut);
+        }
+        request = request.config().timeout_global(Some(remaining)).build();
+    }
+    let mut response = request
+        .call()
+        .map_err(|error| if bounds.overdue() { DownloadError::TimedOut } else { error.into() })?;
     let resumed = match response.status().as_u16() {
         206 if held > 0 && resumes_at(&response, held) => true,
         // Keeping the part would meet the same mismatch on every retry.
         206 if held > 0 => {
             drop(response);
             fs::remove_file(part)?;
-            return fetch(url, part, expected, 0, progress, cancel, https_only);
+            return fetch(url, part, bounds, 0, progress, cancel, https_only);
         }
         200 => false,
         code => return Err(DownloadError::Status(code)),
@@ -140,8 +179,13 @@ fn fetch(
     } else {
         held = 0;
     }
-    let total = expected
-        .unwrap_or_else(|| response.body().content_length().map_or(0, |length| held + length));
+    let announced = response.body().content_length().map(|length| held + length);
+    if let Some(max) = announced.and_then(|announced| bounds.exceeded_by(announced)) {
+        drop(file);
+        fs::remove_file(part)?;
+        return Err(DownloadError::TooLarge(max));
+    }
+    let total = expected.unwrap_or(announced.unwrap_or(0));
 
     let mut body = response.body_mut().as_reader();
     let mut buffer = vec![0; CHUNK];
@@ -149,6 +193,10 @@ fn fetch(
         if cancel.load(Ordering::Relaxed) {
             file.sync_all()?;
             return Err(DownloadError::Cancelled);
+        }
+        if bounds.overdue() {
+            file.sync_all()?;
+            return Err(DownloadError::TimedOut);
         }
         let wanted = expected.map_or(CHUNK, |expected| CHUNK.min((expected - held) as usize));
         if wanted == 0 {
@@ -160,9 +208,18 @@ fn fetch(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 file.sync_all()?;
+                if bounds.overdue() {
+                    return Err(DownloadError::TimedOut);
+                }
                 return Err(DownloadError::Network(e.to_string()));
             }
         };
+        // Enforced before the write, so an endless stream never reaches the disk.
+        if let Some(max) = bounds.exceeded_by(held + read as u64) {
+            drop(file);
+            fs::remove_file(part)?;
+            return Err(DownloadError::TooLarge(max));
+        }
         file.write_all(&buffer[..read])?;
         held += read as u64;
         progress(held, total);

@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::{DownloadError, download, head_redirect, redirect_of, transfer};
+use super::{Bounds, DownloadError, download, head_redirect, redirect_of, transfer};
 
 /// What the fake server does with one connection.
 enum Reply {
@@ -24,6 +24,8 @@ enum Reply {
     Misplaced(Vec<u8>),
     /// Sends the client elsewhere, as Hugging Face does to its CDN.
     Redirect,
+    /// Sends the whole body without announcing its length, ending it by closing.
+    Unsized(Vec<u8>),
 }
 
 struct Server {
@@ -121,6 +123,10 @@ fn answer(mut stream: TcpStream, request: &str, reply: Reply) {
             );
             stream.write_all(head.as_bytes()).unwrap();
         }
+        Reply::Unsized(body) => {
+            stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").unwrap();
+            let _ = stream.write_all(&body);
+        }
     }
 }
 
@@ -138,7 +144,26 @@ fn fetch(
     progress: &mut impl FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
-    transfer(&format!("{}{FILE}", server.base), part, expected, progress, cancel, false)
+    let bounds = Bounds { expected, max: None, deadline: None };
+    transfer(&format!("{}{FILE}", server.base), part, &bounds, progress, cancel, false)
+}
+
+fn bounded(
+    server: &Server,
+    part: &Path,
+    max: Option<u64>,
+    deadline: Option<Duration>,
+) -> Result<(), DownloadError> {
+    let bounds =
+        Bounds { expected: None, max, deadline: deadline.map(|budget| Instant::now() + budget) };
+    transfer(
+        &format!("{}{FILE}", server.base),
+        part,
+        &bounds,
+        &mut |_, _| {},
+        &AtomicBool::new(false),
+        false,
+    )
 }
 
 fn whole(server: &Server, part: &Path, body: &[u8]) -> Result<(), DownloadError> {
@@ -324,11 +349,64 @@ fn plain_http_is_refused_before_any_request() {
     let dir = tempfile::tempdir().unwrap();
     let part = dir.path().join("ggml-fake.bin.part");
 
-    let download = download(&url, &part, None, |_, _| {}, &AtomicBool::new(false));
+    let download = download(&url, &part, None, None, None, |_, _| {}, &AtomicBool::new(false));
     let head = head_redirect(&url);
 
     assert!(matches!(download, Err(DownloadError::Insecure)), "{download:?}");
     assert!(matches!(head, Err(DownloadError::Insecure)), "{head:?}");
     assert!(listener.accept().is_err(), "a request reached the plain-http server");
     assert!(!part.exists());
+}
+
+#[test]
+fn an_announced_length_past_the_limit_is_refused_before_reading() {
+    let body = body();
+    let server = serve(vec![Reply::File(body.clone())]);
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("release.part");
+
+    let result = bounded(&server, &part, Some(4096), None);
+
+    assert!(matches!(result, Err(DownloadError::TooLarge(4096))), "{result:?}");
+    assert!(!part.exists());
+}
+
+#[test]
+fn an_unannounced_stream_is_cut_at_the_limit_while_it_arrives() {
+    let body = body();
+    let server = serve(vec![Reply::Unsized(body.clone())]);
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("release.part");
+
+    let result = bounded(&server, &part, Some(100 * 1024), None);
+
+    assert!(matches!(result, Err(DownloadError::TooLarge(_))), "{result:?}");
+    assert!(!part.exists());
+}
+
+#[test]
+fn a_file_within_the_limit_arrives_whole() {
+    let body = body();
+    let server = serve(vec![Reply::Unsized(body.clone())]);
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("release.part");
+
+    bounded(&server, &part, Some(body.len() as u64), None).unwrap();
+
+    assert_eq!(fs::read(&part).unwrap(), body);
+}
+
+#[test]
+fn a_stalled_transfer_stops_at_its_deadline_and_keeps_the_part() {
+    let body = body();
+    let server = serve(vec![Reply::Stall(body.clone(), body.len() / 2)]);
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("release.part");
+    let started = Instant::now();
+
+    let result = bounded(&server, &part, None, Some(Duration::from_secs(1)));
+
+    assert!(matches!(result, Err(DownloadError::TimedOut)), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    assert!(fs::metadata(&part).unwrap().len() > 0);
 }

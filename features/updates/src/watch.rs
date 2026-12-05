@@ -23,7 +23,9 @@ impl Watch {
         Self { started, outcome: None }
     }
 
-    pub fn healthy(&mut self) -> Option<Outcome> {
+    /// A report that arrives after the budget ran out is too late, even if no tick saw it end.
+    pub fn healthy(&mut self, now: Instant) -> Option<Outcome> {
+        self.tick(now);
         self.settle(Outcome::Healthy)
     }
 
@@ -68,23 +70,24 @@ mod tests {
     fn a_healthy_report_in_time_is_healthy() {
         let start = Instant::now();
         let mut watch = Watch::new(start);
-        watch.tick(start + seconds(10));
-        assert_eq!(watch.healthy(), Some(Outcome::Healthy));
+        assert_eq!(watch.healthy(start + seconds(10)), Some(Outcome::Healthy));
         assert_eq!(watch.tick(start + seconds(120)), Some(Outcome::Healthy));
     }
 
     #[test]
     fn healthy_then_exit_stays_healthy() {
-        let mut watch = Watch::new(Instant::now());
-        watch.healthy();
+        let start = Instant::now();
+        let mut watch = Watch::new(start);
+        watch.healthy(start);
         assert_eq!(watch.child_exited(), Some(Outcome::Healthy));
     }
 
     #[test]
     fn an_exit_before_a_report_is_a_failure() {
-        let mut watch = Watch::new(Instant::now());
+        let start = Instant::now();
+        let mut watch = Watch::new(start);
         assert_eq!(watch.child_exited(), Some(Outcome::Exited));
-        assert_eq!(watch.healthy(), Some(Outcome::Exited));
+        assert_eq!(watch.healthy(start), Some(Outcome::Exited));
     }
 
     #[test]
@@ -92,7 +95,14 @@ mod tests {
         let start = Instant::now();
         let mut watch = Watch::new(start);
         assert_eq!(watch.tick(start + seconds(60)), Some(Outcome::TimedOut));
-        assert_eq!(watch.healthy(), Some(Outcome::TimedOut));
+        assert_eq!(watch.healthy(start + seconds(61)), Some(Outcome::TimedOut));
         assert_eq!(watch.child_exited(), Some(Outcome::TimedOut));
+    }
+
+    #[test]
+    fn a_report_after_the_budget_is_too_late_even_without_a_tick() {
+        let start = Instant::now();
+        let mut watch = Watch::new(start);
+        assert_eq!(watch.healthy(start + seconds(60)), Some(Outcome::TimedOut));
     }
 }

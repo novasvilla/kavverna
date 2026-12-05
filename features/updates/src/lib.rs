@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -67,6 +67,8 @@ pub enum UpdateError {
     Download(#[from] DownloadError),
     #[error("the latest release points somewhere unexpected: {0}")]
     UnexpectedRelease(String),
+    #[error("version {latest} is not newer than the running {current}")]
+    NotNewer { current: Version, latest: Version },
     #[error("version {0} has no signature")]
     Unsigned(Version),
     #[error("the signature of version {0} does not match")]
@@ -113,11 +115,14 @@ impl UpdateRecord {
     pub fn load(path: impl Into<PathBuf>) -> Result<Self, UpdateError> {
         let path = path.into();
         let contents = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
+            Ok(bytes) => serde_json::from_slice::<RecordFile>(&bytes)
                 .map_err(|error| UpdateError::Record(error.to_string()))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => RecordFile::default(),
             Err(error) => return Err(error.into()),
         };
+        if contents.last_check_unix.is_some_and(|secs| time_of(secs).is_none()) {
+            return Err(UpdateError::Record("the last check time is out of range".into()));
+        }
         Ok(Self { path, contents })
     }
 
@@ -132,7 +137,7 @@ impl UpdateRecord {
     }
 
     pub fn last_check(&self) -> Option<SystemTime> {
-        self.contents.last_check_unix.map(|secs| UNIX_EPOCH + Duration::from_secs(secs))
+        self.contents.last_check_unix.and_then(time_of)
     }
 
     pub fn mark_checked(&mut self, at: SystemTime) -> io::Result<()> {
@@ -147,6 +152,10 @@ impl UpdateRecord {
     }
 }
 
+fn time_of(unix_secs: u64) -> Option<SystemTime> {
+    UNIX_EPOCH.checked_add(Duration::from_secs(unix_secs))
+}
+
 /// Through a temporary file in the same directory, so an interrupted save keeps the old record.
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("record path has no directory"))?;
@@ -159,12 +168,16 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
             .create(true)
             .truncate(true)
             .mode(0o600)
+            // A link planted at the temporary name would otherwise redirect the write.
+            .custom_flags(libc::O_NOFOLLOW)
             .open(&staging)?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    fs::set_permissions(&staging, fs::Permissions::from_mode(0o600))?;
-    fs::rename(&staging, path)
+    fs::rename(&staging, path)?;
+    // The rename itself is durable only once the directory is.
+    File::open(parent)?.sync_all()
 }
 
 #[cfg(test)]
@@ -258,5 +271,26 @@ mod tests {
         let path = dir.path().join("updates.json");
         fs::write(&path, "{ not json").unwrap();
         assert!(matches!(UpdateRecord::load(&path), Err(UpdateError::Record(_))));
+    }
+
+    #[test]
+    fn a_last_check_out_of_range_is_an_error_rather_than_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("updates.json");
+        fs::write(&path, format!("{{\"last_check_unix\": {}}}", u64::MAX)).unwrap();
+        assert!(matches!(UpdateRecord::load(&path), Err(UpdateError::Record(_))));
+    }
+
+    #[test]
+    fn a_link_at_the_temporary_name_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("updates.json");
+        let target = dir.path().join("elsewhere");
+        fs::write(&target, "untouched").unwrap();
+        std::os::unix::fs::symlink(&target, path.with_extension("json.tmp")).unwrap();
+
+        let mut record = UpdateRecord::load(&path).unwrap();
+        assert!(record.mark_bad(Version::parse("0.7.1").unwrap()).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "untouched");
     }
 }

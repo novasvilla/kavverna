@@ -2,6 +2,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use https_download::DownloadError;
 use minisign_verify::{PublicKey, Signature};
@@ -9,6 +10,16 @@ use minisign_verify::{PublicKey, Signature};
 use crate::{UpdateError, Version};
 
 const PACKAGE: &str = "kavverna-x86_64.pkg.tar.zst";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Limits {
+    max_bytes: u64,
+    deadline: Duration,
+}
+
+const SIGNATURE_LIMITS: Limits = Limits { max_bytes: 4 * 1024, deadline: Duration::from_secs(30) };
+const PACKAGE_LIMITS: Limits =
+    Limits { max_bytes: 256 * 1024 * 1024, deadline: Duration::from_secs(15 * 60) };
 
 /// Both packages verified on disk: the new one to install and the running one to go back to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +31,8 @@ pub struct Staged {
 
 /// Keeps both packages under `<cache>/updates/<version>/`. The running version is staged too
 /// because a rollback installs only a package verified here, never whatever pacman has cached.
-/// `public_key` is minisign's base64 key, alone or as the whole `.pub` file.
+/// `public_key` is minisign's base64 key, alone or as the whole `.pub` file. Whether `latest`
+/// failed before is the caller's question.
 pub fn stage(
     cache: &Path,
     base: &str,
@@ -29,12 +41,31 @@ pub fn stage(
     public_key: &str,
     cancel: &AtomicBool,
 ) -> Result<Staged, UpdateError> {
-    stage_with(cache, base, current, latest, public_key, &mut |url, part| {
-        https_download::download(url, part, None, |_, _| {}, cancel)
+    stage_with(cache, base, current, latest, public_key, &mut |url, part, limits| {
+        https_download::download(
+            url,
+            part,
+            None,
+            Some(limits.max_bytes),
+            Some(limits.deadline),
+            |_, _| {},
+            cancel,
+        )
     })
 }
 
-type Fetch<'a> = dyn FnMut(&str, &Path) -> Result<(), DownloadError> + 'a;
+/// Checks a package against its signature file for `version` from paths alone, so whoever
+/// installs it can repeat the check on its own copy just before pacman sees it.
+pub fn verify(
+    package: &Path,
+    signature: &Path,
+    version: Version,
+    public_key: &str,
+) -> Result<(), UpdateError> {
+    check(&public_key_from(public_key)?, package, signature, version)
+}
+
+type Fetch<'a> = dyn FnMut(&str, &Path, Limits) -> Result<(), DownloadError> + 'a;
 
 fn stage_with(
     cache: &Path,
@@ -44,6 +75,9 @@ fn stage_with(
     public_key: &str,
     fetch: &mut Fetch,
 ) -> Result<Staged, UpdateError> {
+    if latest <= current {
+        return Err(UpdateError::NotNewer { current, latest });
+    }
     let key = public_key_from(public_key)?;
     let updates = cache.join("updates");
     let package = stage_version(&updates, base, latest, &key, fetch)?;
@@ -55,6 +89,22 @@ fn stage_with(
 fn public_key_from(text: &str) -> Result<PublicKey, UpdateError> {
     let line = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
     PublicKey::from_base64(line).map_err(|_| UpdateError::InvalidKey)
+}
+
+fn check(
+    key: &PublicKey,
+    package: &Path,
+    signature: &Path,
+    version: Version,
+) -> Result<(), UpdateError> {
+    let signature =
+        Signature::from_file(signature).map_err(|_| UpdateError::BadSignature(version))?;
+    signed_for(&signature, version)?;
+    if verifies(key, &signature, package)? {
+        Ok(())
+    } else {
+        Err(UpdateError::BadSignature(version))
+    }
 }
 
 fn stage_version(
@@ -70,10 +120,7 @@ fn stage_version(
     let signature_file = dir.join(format!("{PACKAGE}.minisig"));
 
     if package.exists() {
-        if let Ok(signature) = Signature::from_file(&signature_file)
-            && signed_for(&signature, version).is_ok()
-            && verifies(key, &signature, &package)?
-        {
+        if check(key, &package, &signature_file, version).is_ok() {
             return Ok(package);
         }
         remove_if_present(&package)?;
@@ -84,14 +131,13 @@ fn stage_version(
     let signature = fetch_signature(&url, &signature_file, version, fetch)?;
 
     let part = dir.join(format!("{PACKAGE}.part"));
-    // A part completed just before an interruption resumes at its own end and earns a 416.
-    if !(part.exists() && verifies(key, &signature, &part)?) {
-        match fetch(&url, &part) {
-            Err(DownloadError::Status(416)) => {
-                remove_if_present(&part)?;
-                fetch(&url, &part)?;
-            }
-            other => other?,
+    let leftover = part.exists();
+    if !(leftover && verifies(key, &signature, &part)?) {
+        fetch_package(&url, &part, fetch)?;
+        // A leftover part may hold the start of another build; one fresh download settles it.
+        if leftover && !verifies(key, &signature, &part)? {
+            remove_if_present(&part)?;
+            fetch_package(&url, &part, fetch)?;
         }
         if !verifies(key, &signature, &part)? {
             remove_if_present(&part)?;
@@ -103,6 +149,17 @@ fn stage_version(
     Ok(package)
 }
 
+/// A part completed just before an interruption resumes at its own end and earns a 416.
+fn fetch_package(url: &str, part: &Path, fetch: &mut Fetch) -> Result<(), DownloadError> {
+    match fetch(url, part, PACKAGE_LIMITS) {
+        Err(DownloadError::Status(416)) => {
+            remove_if_present(part)?;
+            fetch(url, part, PACKAGE_LIMITS)
+        }
+        other => other,
+    }
+}
+
 fn fetch_signature(
     package_url: &str,
     signature_file: &Path,
@@ -112,7 +169,7 @@ fn fetch_signature(
     let part = signature_file.with_extension("minisig.part");
     // A signature is small; resuming a stale one could splice two of them together.
     remove_if_present(&part)?;
-    match fetch(&format!("{package_url}.minisig"), &part) {
+    match fetch(&format!("{package_url}.minisig"), &part, SIGNATURE_LIMITS) {
         Err(DownloadError::Status(404)) => return Err(UpdateError::Unsigned(version)),
         other => other?,
     }
@@ -134,9 +191,10 @@ fn signed_for(signature: &Signature, version: Version) -> Result<(), UpdateError
     if comment == trusted_comment(version) {
         Ok(())
     } else {
+        // Not yet authenticated, so only a bounded piece of it reaches a message.
         Err(UpdateError::SignedForAnotherRelease {
             expected: version,
-            signed_for: comment.to_owned(),
+            signed_for: comment.chars().take(64).collect(),
         })
     }
 }
@@ -227,6 +285,7 @@ mod tests {
     struct Releases {
         files: HashMap<String, Vec<u8>>,
         asked: Vec<String>,
+        limits: HashMap<String, Limits>,
     }
 
     impl Releases {
@@ -235,8 +294,9 @@ mod tests {
             self.files.insert(format!("{}.minisig", package_url(version)), signature);
         }
 
-        fn fetch(&mut self, url: &str, part: &Path) -> Result<(), DownloadError> {
+        fn fetch(&mut self, url: &str, part: &Path, limits: Limits) -> Result<(), DownloadError> {
             self.asked.push(url.to_owned());
+            self.limits.insert(url.to_owned(), limits);
             let bytes = self.files.get(url).ok_or(DownloadError::Status(404))?;
             fs::write(part, bytes)?;
             Ok(())
@@ -249,9 +309,14 @@ mod tests {
             latest: &str,
             key: &str,
         ) -> Result<Staged, UpdateError> {
-            stage_with(cache, BASE, version(current), version(latest), key, &mut |url, part| {
-                self.fetch(url, part)
-            })
+            stage_with(
+                cache,
+                BASE,
+                version(current),
+                version(latest),
+                key,
+                &mut |url, part, limits| self.fetch(url, part, limits),
+            )
         }
     }
 
@@ -399,12 +464,12 @@ mod tests {
             version("0.6.0"),
             version("0.7.0"),
             &signer.public_key(),
-            &mut |url, part| {
+            &mut |url, part, limits| {
                 if url == package_url("0.7.0") && part.exists() {
                     refused = true;
                     return Err(DownloadError::Status(416));
                 }
-                releases.fetch(url, part)
+                releases.fetch(url, part, limits)
             },
         )
         .unwrap();
@@ -521,5 +586,109 @@ mod tests {
         releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key()).unwrap();
 
         assert!(releases.asked.contains(&package_url("0.7.0")));
+    }
+
+    #[test]
+    fn each_transfer_is_bounded_in_size_and_time() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+
+        releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key()).unwrap();
+
+        let signature = releases.limits[&format!("{}.minisig", package_url("0.7.0"))];
+        let package = releases.limits[&package_url("0.7.0")];
+        assert_eq!(signature, Limits { max_bytes: 4096, deadline: Duration::from_secs(30) });
+        assert_eq!(
+            package,
+            Limits { max_bytes: 256 * 1024 * 1024, deadline: Duration::from_secs(900) }
+        );
+    }
+
+    #[test]
+    fn only_a_newer_release_is_staged() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+
+        for (current, latest) in [("0.7.0", "0.7.0"), ("0.7.0", "0.6.0")] {
+            let result = releases.stage(cache.path(), current, latest, &signer.public_key());
+            assert!(matches!(result, Err(UpdateError::NotNewer { .. })), "{current} {latest}");
+        }
+        assert!(releases.asked.is_empty());
+    }
+
+    #[test]
+    fn a_stale_part_that_fails_verification_is_downloaded_once_more_from_zero() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        let dir = cache.path().join("updates/0.7.0");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{PACKAGE}.part")), b"stale").unwrap();
+
+        // Resuming appends, as a ranged download would, and splices the stale start in.
+        let staged = stage_with(
+            cache.path(),
+            BASE,
+            version("0.6.0"),
+            version("0.7.0"),
+            &signer.public_key(),
+            &mut |url, part, limits| {
+                if url == package_url("0.7.0") && part.exists() {
+                    releases.asked.push(url.to_owned());
+                    let mut held = fs::read(part).unwrap();
+                    held.extend_from_slice(b"package");
+                    fs::write(part, held).unwrap();
+                    return Ok(());
+                }
+                releases.fetch(url, part, limits)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&staged.package).unwrap(), b"new package");
+        let package_requests = releases.asked.iter().filter(|u| **u == package_url("0.7.0"));
+        assert_eq!(package_requests.count(), 2);
+    }
+
+    #[test]
+    fn an_unauthenticated_comment_is_cut_short_in_the_error() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        let long = "x".repeat(500);
+        releases.publish("0.7.0", b"new package", signer.sign_as(&long, b"new package"));
+
+        let result = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key());
+
+        let Err(UpdateError::SignedForAnotherRelease { signed_for, .. }) = result else {
+            panic!("{result:?}");
+        };
+        assert_eq!(signed_for.chars().count(), 64);
+    }
+
+    #[test]
+    fn a_package_and_signature_can_be_checked_again_from_their_paths() {
+        let cache = tempfile::tempdir().unwrap();
+        let signer = Signer::new();
+        let mut releases = signed_releases(&signer);
+        let staged = releases.stage(cache.path(), "0.6.0", "0.7.0", &signer.public_key()).unwrap();
+        let signature = staged.package.with_extension("zst.minisig");
+        let key = signer.public_key();
+
+        assert!(verify(&staged.package, &signature, version("0.7.0"), &key).is_ok());
+        assert!(matches!(
+            verify(&staged.package, &signature, version("0.7.1"), &key),
+            Err(UpdateError::SignedForAnotherRelease { .. })
+        ));
+        assert!(matches!(
+            verify(&staged.previous, &signature, version("0.7.0"), &key),
+            Err(UpdateError::BadSignature(_))
+        ));
+        assert!(matches!(
+            verify(&staged.package, &signature, version("0.7.0"), &Signer::new().public_key()),
+            Err(UpdateError::BadSignature(_))
+        ));
     }
 }
