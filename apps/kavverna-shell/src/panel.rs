@@ -176,10 +176,7 @@ fn shown_or_hidden(panel: Pin<&mut qobject::KavvernaPanel>) {
     let _ = panel.qt_thread().queue(|mut panel| {
         let held = crate::awake_state::get();
         panel.as_mut().apply(held.active, held.remaining);
-        crate::mixer_view::publish();
-        crate::vitals_view::publish();
-        crate::vitals_state::wake();
-        crate::agent_usage_state::wake();
+        crate::utilities::publish_on_open();
     });
 }
 

@@ -43,7 +43,6 @@ mod vitals_state;
 mod vitals_view;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
-use feature_catalog::Feature;
 
 fn main() {
     // Asked and answered without a window or a tray icon.
@@ -103,29 +102,7 @@ fn main() {
         Err(err) => tracing::warn!(%err, "running without a remote interface: {}", err),
     }
 
-    // A utility removed in the features list never starts, which is what makes that switch
-    // mean something rather than only hiding a page.
-    let clipboard = [
-        Feature::ClipboardHistory,
-        Feature::ClipboardAutoClear,
-        Feature::CleanUrl,
-        Feature::ClipboardTransform,
-    ];
-
-    // Not gated on any one utility, unlike everything below it: showing the panel is a shortcut
-    // in its own right, and the rest are filtered inside against what is installed.
-    shortcuts::serve(bus.handle().clone());
-
     tray::show();
-    if settings::any_installed(&clipboard) {
-        std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
-    }
-    if settings::is_installed(Feature::Dictation) {
-        std::thread::spawn(|| dictation_state::run(dictation_view::publish));
-    }
-    if settings::is_installed(Feature::Shelf) {
-        shelf_state::prepare();
-    }
     utilities::serve(bus.handle().clone());
 
     let mut app = QGuiApplication::new();

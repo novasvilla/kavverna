@@ -55,12 +55,13 @@ run twice: it unblocks the loop, forgets what it last read and publishes empty. 
 starts its utility when wanted, stops it on `None`, and restarts it when what it was started
 with changes, which is how the sampler follows the system and network pair.
 
-The clipboard, dictation and the shelf still start from `main` when installed and follow their
-own settings inside their loops; the clipboard's `wanted_in` decides when it holds the Wayland
-connection.
+The clipboard, dictation and the shelf start once from `utilities::serve` when installed and
+follow their own settings inside their loops; the clipboard's `wanted_in` decides when it holds
+the Wayland connection. `main` makes that one call. `pages.rs` names the panel's pages, the
+utilities each one needs, and which of them show.
 
 **Availability sits above the enable keys.** `settings::is_installed` decides whether a feature
-exists at all, and `main` never spawns a thread for one that is off. Removing a feature never
+exists at all, and nothing spawns a thread for one that is off. Removing a feature never
 writes to its enable keys, so putting it back restores what it was configured to do. Anything
 whose `Readiness` is `Planned` has no code behind it, can never be installed, and is listed only
 so the catalogue stays honest about where the app is going.

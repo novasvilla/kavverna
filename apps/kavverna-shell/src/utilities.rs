@@ -3,7 +3,11 @@
 use crate::awake_loop::{self, AwakeWants};
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
-use crate::{agent_usage_state, auto_clear, mixer_state, process_state, settings, vitals_state};
+use crate::{
+    agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
+    dictation_view, mixer_state, mixer_view, process_state, settings, shelf_state, shortcuts,
+    vitals_state, vitals_view,
+};
 use feature_catalog::Feature;
 use preferences::Preferences;
 
@@ -39,9 +43,38 @@ pub fn wants_in(prefs: &Preferences) -> Wants {
     }
 }
 
-/// Starts what is switched on, then follows every settings write on a thread of its own, so a
-/// utility that takes a while to stop holds up nobody but this thread.
+/// What the utilities held back while the panel was hidden, pushed in as it shows.
+pub fn publish_on_open() {
+    mixer_view::publish();
+    vitals_view::publish();
+    vitals_state::wake();
+    agent_usage_state::wake();
+}
+
+/// Starts every utility; a removed one never starts. The clipboard, dictation and the shelf start
+/// once when installed and follow their own settings; the rest follow their switch on a thread of their own, so a
+/// utility that takes a while to stop holds up nobody but that thread.
 pub fn serve(bus: tokio::runtime::Handle) {
+    // Not gated on any one utility: showing the panel is a shortcut in its own right, and the
+    // rest are filtered inside against what is installed.
+    shortcuts::serve(bus.clone());
+
+    let clipboard = [
+        Feature::ClipboardHistory,
+        Feature::ClipboardAutoClear,
+        Feature::CleanUrl,
+        Feature::ClipboardTransform,
+    ];
+    if settings::any_installed(&clipboard) {
+        std::thread::spawn(|| clipboard_state::run(clipboard_view::publish));
+    }
+    if settings::is_installed(Feature::Dictation) {
+        std::thread::spawn(|| dictation_state::run(dictation_view::publish));
+    }
+    if settings::is_installed(Feature::Shelf) {
+        shelf_state::prepare();
+    }
+
     let spawned = std::thread::Builder::new().name("kavverna-switch".to_owned()).spawn(move || {
         let mut vitals = Switch::new(vitals_state::start);
         let mut folds = Switch::new(|()| process_state::start());
