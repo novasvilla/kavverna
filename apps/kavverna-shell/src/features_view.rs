@@ -8,7 +8,7 @@ use cxx_qt_lib::{QList, QString, QStringList};
 use feature_catalog::Feature;
 use strum::IntoEnumIterator;
 
-use crate::{pages, settings, tray};
+use crate::{pages, settings};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -192,7 +192,6 @@ impl qobject::FeaturesView {
             "The switch could not be saved."
         }));
         self.as_mut().refresh();
-        tray::refresh();
     }
 }
 

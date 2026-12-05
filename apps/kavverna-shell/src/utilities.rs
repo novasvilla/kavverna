@@ -1,11 +1,12 @@
 //! The one place that names which utility runs on which switch.
 
+use crate::actions::ACTIONS;
 use crate::awake_loop::{self, AwakeWants};
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
 use crate::{
     agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
-    dictation_view, mixer_state, mixer_view, process_state, settings, shelf_state, shortcuts,
+    dictation_view, mixer_state, mixer_view, process_state, settings, shelf_state, shortcuts, tray,
     vitals_state, vitals_view,
 };
 use feature_catalog::Feature;
@@ -83,6 +84,7 @@ pub fn serve(bus: tokio::runtime::Handle) {
         let mut session_watch = Switch::new(move |()| auto_clear::start(&bus));
         let mut sound = Switch::new(|()| mixer_state::start());
         let mut seen = settings::generation();
+        let mut tray_offers = None;
         loop {
             // Read and released before following, since a utility that stops or starts may
             // read the settings itself.
@@ -94,6 +96,12 @@ pub fn serve(bus: tokio::runtime::Handle) {
             session_watch.follow(wants.session_watch.then_some(()));
             // Last, since connecting holds this thread for half a second.
             sound.follow(wants.sound.then_some(()));
+            // The tray keeps its menu until told, and offers only what is ready.
+            let offers =
+                settings::read(|prefs| ACTIONS.map(|action| action.availability_in(prefs)));
+            if tray_offers != Some(offers) && tray::refresh() {
+                tray_offers = Some(offers);
+            }
             seen = settings::wait_for_change(seen);
         }
     });

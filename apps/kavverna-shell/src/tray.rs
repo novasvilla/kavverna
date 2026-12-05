@@ -1,7 +1,7 @@
+use crate::actions::Action;
 use crate::command::{self, Command};
 use crate::settings;
-use crate::{app_icon, awake_state, mixer_state, panel};
-use feature_catalog::Feature;
+use crate::{app_icon, mixer_state, panel};
 use keep_awake::Hold;
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{StandardItem, SubMenu};
@@ -96,7 +96,7 @@ impl StatusIcon {
             .into(),
             StandardItem {
                 label: if self.awake { "Allow sleep now" } else { "Keep awake" }.into(),
-                activate: Box::new(|_: &mut Self| awake_state::toggle()),
+                activate: Box::new(|_: &mut Self| Action::ToggleAwake.press()),
                 ..Default::default()
             }
             .into(),
@@ -111,7 +111,7 @@ impl StatusIcon {
             return items;
         }
 
-        if settings::switched_on(Feature::MicrophoneTools) {
+        if Action::MuteEveryInput.is_ready() {
             let muted = mixer_state::every_input_muted();
             items.push(
                 StandardItem {
@@ -123,21 +123,19 @@ impl StatusIcon {
                         "microphone-sensitivity-muted"
                     }
                     .into(),
-                    activate: Box::new(move |_: &mut Self| mixer_state::mute_every_input(!muted)),
+                    activate: Box::new(|_: &mut Self| Action::MuteEveryInput.press()),
                     ..Default::default()
                 }
                 .into(),
             );
         }
 
-        if settings::switched_on(Feature::OutputSwitcher) {
+        if Action::NextOutput.is_ready() {
             items.push(
                 StandardItem {
                     label: "Next sound output".into(),
                     icon_name: "audio-headphones".into(),
-                    activate: Box::new(|_: &mut Self| {
-                        mixer_state::cycle_output();
-                    }),
+                    activate: Box::new(|_: &mut Self| Action::NextOutput.press()),
                     ..Default::default()
                 }
                 .into(),
@@ -173,7 +171,7 @@ impl Tray for StatusIcon {
             return;
         }
 
-        awake_state::toggle();
+        Action::ToggleAwake.press();
     }
 
     /// The host passes where the icon was clicked, and on Plasma those are real screen
@@ -186,13 +184,13 @@ impl Tray for StatusIcon {
         let mut items: Vec<MenuItem<Self>> = vec![
             StandardItem {
                 label: "Open Kavverna".into(),
-                activate: Box::new(|_| panel::toggle()),
+                activate: Box::new(|_| Action::ShowPanel.press()),
                 ..Default::default()
             }
             .into(),
         ];
 
-        if settings::is_installed(Feature::KeepAwake) {
+        if Action::ToggleAwake.is_ready() {
             items.push(MenuItem::Separator);
             items.extend(self.keep_awake_items());
         }
@@ -203,25 +201,25 @@ impl Tray for StatusIcon {
             items.extend(sound);
         }
 
-        if settings::is_installed(Feature::ClipboardHistory) {
+        if Action::ShowClipboard.is_ready() {
             items.push(MenuItem::Separator);
             items.push(
                 StandardItem {
                     label: "Clipboard history".into(),
                     icon_name: "edit-paste".into(),
-                    activate: Box::new(|_| panel::open_page("clipboard")),
+                    activate: Box::new(|_| Action::ShowClipboard.press()),
                     ..Default::default()
                 }
                 .into(),
             );
         }
 
-        if settings::is_installed(Feature::Shelf) {
+        if Action::ShowShelf.is_ready() {
             items.push(
                 StandardItem {
                     label: "Shelf".into(),
                     icon_name: "mail-attachment".into(),
-                    activate: Box::new(|_| crate::shelf_view::toggle()),
+                    activate: Box::new(|_| Action::ShowShelf.press()),
                     ..Default::default()
                 }
                 .into(),
