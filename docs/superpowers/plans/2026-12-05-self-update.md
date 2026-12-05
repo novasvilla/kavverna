@@ -125,11 +125,15 @@ D14, C12; tasks U1-U5).
 **Interfaces and behaviour:**
 - While enabled and `due`: `latest`; if newer, not bad and not already staged: `stage` with the
   public key from `include_str!("../../../packaging/kavverna.pub")`; show the notice.
-- "Restart to update" (refused while dictating): `pkexec pacman -U --noconfirm <package>`; on a
+- "Restart to update" (refused while dictating): `pkexec /usr/bin/kavverna-shell --apply-update
+  <package> <signature> <version>`, a root path that exits before Qt starts, copies both files
+  into a root-owned directory, re-verifies them with the built-in key and only then runs
+  `pacman -U --noconfirm` on that copy (a same-user process could otherwise swap the staged
+  file between verification and install; pacman's LocalFileSigLevel is Optional here); on a
   cancelled prompt keep the offer; on success release `dev.kavverna.Shell`, start
   `/usr/bin/kavverna-shell`, which writes `$XDG_RUNTIME_DIR/kavverna/healthy-<version>` once
   its tray is registered and its panel loaded; the old process feeds `Watch`; Healthy → exit;
-  Exited or TimedOut → kill the child, `pkexec pacman -U --noconfirm <previous>`, add the version
+  Exited or TimedOut → kill the child, the same root path with the previous package, add the version
   to `BadVersions`, exec `/usr/bin/kavverna-shell`.
 - Settings section "Updates": switch, current version, "Check now", the last result.
 
