@@ -554,7 +554,6 @@ impl On {
     /// while it loads and while KWin says which window to paste into.
     fn start(&mut self, on_change: &dyn Fn()) {
         self.shown_until = None;
-        tracing::info!("dictation started");
         let Some(choice) = self.choice() else {
             tracing::warn!("no speech model in {}", models_dir().display());
             self.trigger.done();
@@ -564,13 +563,18 @@ impl On {
         };
         // A muted source still delivers silence, which transcribes to nothing and says nothing.
         if crate::mixer_state::default_input_muted() {
-            tracing::warn!("the default microphone is muted, dictation not started");
             self.trigger.done();
-            let output = output_of(self.delivery.active_window().as_ref());
             self.shown_until = Some(Instant::now() + SHOWN_MUTED);
+            // A held key repeats, and each repeat lands here again.
+            if get().phase == Phase::Muted {
+                return;
+            }
+            tracing::warn!("the default microphone is muted, dictation not started");
+            let output = output_of(self.delivery.active_window().as_ref());
             publish(Snapshot { phase: Phase::Muted, output, ..Snapshot::default() }, on_change);
             return;
         }
+        tracing::info!("dictation started");
         let microphone = match Microphone::open(None) {
             Ok(microphone) => microphone,
             Err(err) => return self.failed(&err, on_change),

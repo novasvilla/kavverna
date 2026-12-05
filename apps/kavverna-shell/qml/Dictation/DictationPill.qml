@@ -40,13 +40,15 @@ Window {
         pill.present = pill.shown
     }
 
+    // The view writes the words before the phase, so following each write at once would
+    // empty the pill an instant before it leaves. Once per update, after the phase.
     Connections {
         target: pill.view
 
-        function onPhaseChanged() { pill.follow() }
-        function onSettledChanged() { pill.follow() }
-        function onTentativeChanged() { pill.follow() }
-        function onElapsedChanged() { pill.follow() }
+        function onPhaseChanged() { Qt.callLater(pill.follow) }
+        function onSettledChanged() { Qt.callLater(pill.follow) }
+        function onTentativeChanged() { Qt.callLater(pill.follow) }
+        function onElapsedChanged() { Qt.callLater(pill.follow) }
     }
 
     Component.onCompleted: pill.follow()
