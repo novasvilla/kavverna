@@ -12,6 +12,15 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!(<QtGui/QWindow>);
+        type QWindow;
+    }
+
+    #[namespace = "kavverna"]
+    unsafe extern "C++" {
+        include!("kavverna-shell/src/input_region.h");
+        #[cxx_name = "takeClicksWithin"]
+        unsafe fn take_clicks_within(window: *mut QWindow, x: i32, y: i32, width: i32, height: i32);
     }
 
     unsafe extern "RustQt" {
@@ -30,6 +39,7 @@ pub mod qobject {
         #[qproperty(QString, words)]
         #[qproperty(i32, card)]
         #[qproperty(QString, cards_json)]
+        #[qproperty(i32, silence)]
         type DictationView = super::DictationViewRust;
     }
 
@@ -40,6 +50,23 @@ pub mod qobject {
         fn attach(self: Pin<&mut DictationView>);
         #[qinvokable]
         fn cancel(self: Pin<&mut DictationView>);
+        #[qinvokable]
+        fn finish(self: Pin<&mut DictationView>);
+        #[qinvokable]
+        fn choose_enabled(self: Pin<&mut DictationView>, on: bool);
+        #[qinvokable]
+        fn choose_silence(self: Pin<&mut DictationView>, seconds: i32);
+        /// The window takes clicks inside this rectangle only, and none at all while it is
+        /// empty, so the room around the pill never swallows a click meant for what is below.
+        #[qinvokable]
+        unsafe fn take_clicks(
+            self: Pin<&mut DictationView>,
+            window: *mut QWindow,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+        );
         #[qinvokable]
         fn survey(self: Pin<&mut DictationView>);
         #[qinvokable]
@@ -83,6 +110,7 @@ pub struct DictationViewRust {
     words: QString,
     card: i32,
     cards_json: QString,
+    silence: i32,
 }
 
 const LANGUAGES: [&str; 3] = ["es", "en", "auto"];
@@ -110,21 +138,56 @@ impl qobject::DictationView {
         if let Ok(mut view) = VIEW.lock() {
             *view = Some(thread);
         }
-        let (language, words, card) = settings::read(|prefs| {
+        let (language, words, card, silence) = settings::read(|prefs| {
             (
                 prefs.text(settings::DICTATION_LANGUAGE, settings::DICTATION_LANGUAGE_DEFAULT),
                 dictation_state::words_in(prefs).join(", "),
                 prefs.integer(settings::DICTATION_CARD, settings::DICTATION_CARD_DEFAULT),
+                prefs.integer(settings::DICTATION_SILENCE, settings::DICTATION_SILENCE_DEFAULT),
             )
         });
         self.as_mut().set_language(QString::from(&language));
         self.as_mut().set_words(QString::from(&words));
         self.as_mut().set_card(i32::try_from(card).unwrap_or(-1));
+        self.as_mut().set_silence(i32::try_from(silence).unwrap_or(0));
         self.apply(dictation_state::get());
     }
 
     fn cancel(self: Pin<&mut Self>) {
         dictation_state::send(Command::Cancel);
+    }
+
+    fn finish(self: Pin<&mut Self>) {
+        dictation_state::send(Command::Finish);
+    }
+
+    fn choose_enabled(self: Pin<&mut Self>, on: bool) {
+        settings::put_bool(settings::DICTATION_ENABLED, on);
+    }
+
+    fn choose_silence(self: Pin<&mut Self>, seconds: i32) {
+        let seconds = i64::from(seconds);
+        if settings::DICTATION_SILENCES.contains(&seconds)
+            && settings::put_integer(settings::DICTATION_SILENCE, seconds)
+        {
+            self.set_silence(i32::try_from(seconds).unwrap_or(0));
+        }
+    }
+
+    /// # Safety
+    ///
+    /// `window` is null or a live window, which QML guarantees for the pill passing itself.
+    unsafe fn take_clicks(
+        self: Pin<&mut Self>,
+        window: *mut qobject::QWindow,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) {
+        if !window.is_null() {
+            unsafe { qobject::take_clicks_within(window, x, y, width, height) };
+        }
     }
 
     fn survey(self: Pin<&mut Self>) {

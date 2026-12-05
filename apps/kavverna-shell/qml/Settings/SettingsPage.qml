@@ -313,7 +313,7 @@ ColumnLayout {
         id: dictationSection
         theme: page.theme
         title: "DICTATION"
-        detail: "Speech model, language, words, graphics card"
+        detail: "Speech model, language, silence, words, graphics card"
         spacing: page.theme.pad
         open: page.openSection === "DICTATION"
         onToggled: page.openSection = open ? "" : "DICTATION"
@@ -460,6 +460,19 @@ ColumnLayout {
             ]
             current: dictationSection.languages.indexOf(page.dictation.language)
             onPicked: (value) => page.dictation.choose_language(dictationSection.languages[value])
+        }
+
+        ChoiceRow {
+            theme: page.theme
+            title: "Stop after silence"
+            choices: [
+                { label: "Off", value: 0 },
+                { label: "3 s", value: 3 },
+                { label: "5 s", value: 5 },
+                { label: "10 s", value: 10 }
+            ]
+            current: page.dictation.silence
+            onPicked: (value) => page.dictation.choose_silence(value)
         }
 
         ColumnLayout {

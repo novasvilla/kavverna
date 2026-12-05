@@ -28,6 +28,9 @@ const SHOWN_MUTED: Duration = Duration::from_millis(1500);
 const SHOWN_LONGER: Duration = Duration::from_secs(3);
 const LIVE_EVERY: Duration = Duration::from_millis(500);
 const LIVE_WINDOW: Duration = Duration::from_secs(25);
+/// About -45 dBFS, where the pill's meter barely stirs: under it a microphone carries a room,
+/// not a voice.
+const VOICE_FLOOR: f32 = 0.0056;
 
 const DEFAULT_MODEL: &str = "ggml-large-v3-turbo.bin";
 pub const DEFAULT_WORDS: [&str; 8] =
@@ -71,6 +74,8 @@ pub enum Command {
     KeyPressed,
     KeyReleased,
     Cancel,
+    /// The pill's check: finish and paste, as a second tap would.
+    Finish,
     /// A catalogue id. Only ever sent by the person pressing Download.
     Download(&'static str),
     CancelDownload,
@@ -122,6 +127,9 @@ enum Held {
     /// Tapped: recording until the next press.
     Latched,
     Finishing,
+    /// Finished by a click while the key was still held: its repeats and its release belong to
+    /// the dictation that just ended.
+    Spent,
 }
 
 /// Hold the key to talk, or tap it to start and tap again to stop.
@@ -148,7 +156,7 @@ impl Trigger {
                 Action::Finish
             }
             // The key repeats while held.
-            Held::Down(_) | Held::Finishing => Action::Nothing,
+            Held::Down(_) | Held::Finishing | Held::Spent => Action::Nothing,
         }
     }
 
@@ -162,13 +170,83 @@ impl Trigger {
                 self.held = Held::Finishing;
                 Action::Finish
             }
+            Held::Spent => {
+                self.held = Held::Up;
+                Action::Nothing
+            }
             Held::Up | Held::Latched | Held::Finishing => Action::Nothing,
         }
     }
 
+    /// A click on the pill or a long silence, ending the dictation as a second tap would.
+    pub fn finish_now(&mut self) -> Action {
+        match self.held {
+            Held::Latched => {
+                self.held = Held::Finishing;
+                Action::Finish
+            }
+            Held::Down(_) => {
+                self.held = Held::Spent;
+                Action::Finish
+            }
+            Held::Up | Held::Finishing | Held::Spent => Action::Nothing,
+        }
+    }
+
+    /// Tapped rather than held, so nothing but a tap, a click or silence ends it.
+    pub fn hands_free(&self) -> bool {
+        self.held == Held::Latched
+    }
+
+    /// Cancelled, by a click or a failure. A key still held stays spent until released, or its
+    /// repeats would start another dictation straight away.
+    pub fn abandon(&mut self) {
+        self.held = match self.held {
+            Held::Down(_) | Held::Spent => Held::Spent,
+            Held::Up | Held::Latched | Held::Finishing => Held::Up,
+        };
+    }
+
     /// The dictation is over, whichever way it ended, and the next press starts another.
     pub fn done(&mut self) {
-        self.held = Held::Up;
+        if self.held != Held::Spent {
+            self.held = Held::Up;
+        }
+    }
+}
+
+/// When a dictation last heard someone speak. A gated microphone gives exact zeros between
+/// words and an ungated one a noise floor, so the level alone is not enough: words the live
+/// pass found count as voice too.
+#[derive(Debug)]
+pub struct Hush {
+    /// Zero never ends a dictation.
+    after: Duration,
+    voiced: Instant,
+    level: f32,
+    /// The most words seen so far. A live pass rewords what it already heard, so only more
+    /// words than ever before mean somebody said something new.
+    words: usize,
+}
+
+impl Hush {
+    pub fn new(after: Duration, now: Instant) -> Self {
+        Self { after, voiced: now, level: 0.0, words: 0 }
+    }
+
+    pub fn heard(&mut self, level: f32, settled: &str, tentative: &str, now: Instant) {
+        // One loud buffer, a knock or a click, should not count as speech on its own.
+        self.level = 0.6 * self.level + 0.4 * level;
+        let words = settled.split_whitespace().count() + tentative.split_whitespace().count();
+        if self.level >= VOICE_FLOOR || words > self.words {
+            self.voiced = now;
+        }
+        self.words = self.words.max(words);
+    }
+
+    /// A held key ends on its release, so only a hands-free dictation is ever ended by silence.
+    pub fn over(&self, hands_free: bool, now: Instant) -> bool {
+        hands_free && !self.after.is_zero() && now.duration_since(self.voiced) >= self.after
     }
 }
 
@@ -229,7 +307,7 @@ pub fn run(on_change: impl Fn()) {
             None => {}
         }
         if let Some(on) = on.as_mut() {
-            on.tick(Instant::now(), &on_change);
+            on.tick(Instant::now(), &events, &on_change);
         }
         models.tick(&on_change);
     }
@@ -438,6 +516,7 @@ struct Taking {
     started: Instant,
     progressed: Instant,
     since_audio: Duration,
+    hush: Hush,
 }
 
 fn stalled(since_audio: Duration, since_progress: Duration) -> bool {
@@ -480,6 +559,7 @@ impl On {
                 };
                 taking.progressed = now;
                 taking.since_audio = progress.since_audio;
+                taking.hush.heard(progress.level, &progress.settled, &progress.tentative, now);
                 tracing::debug!(
                     settled = progress.settled.chars().count(),
                     tentative = progress.tentative.chars().count(),
@@ -512,6 +592,11 @@ impl On {
                 }
             }
             Event::Command(Command::Cancel, _) => self.cancel(on_change),
+            Event::Command(Command::Finish, _) => {
+                if self.taking.is_some() && self.trigger.finish_now() == Action::Finish {
+                    self.finish(events, on_change);
+                }
+            }
             Event::Command(_, _) => {}
         }
     }
@@ -525,7 +610,16 @@ impl On {
         }
     }
 
-    fn tick(&mut self, now: Instant, on_change: &dyn Fn()) {
+    fn tick(&mut self, now: Instant, events: &Receiver<Event>, on_change: &dyn Fn()) {
+        if self
+            .taking
+            .as_ref()
+            .is_some_and(|taking| taking.hush.over(self.trigger.hands_free(), now))
+            && self.trigger.finish_now() == Action::Finish
+        {
+            tracing::info!("dictation finished after a silence");
+            self.finish(events, on_change);
+        }
         if self.taking.as_ref().is_some_and(|taking| {
             stalled(taking.since_audio, now.duration_since(taking.progressed))
         }) {
@@ -603,8 +697,16 @@ impl On {
             let _ = events.send(Event::Progress(p));
         });
         let now = Instant::now();
-        self.taking =
-            Some(Taking { dictation, started: now, progressed: now, since_audio: Duration::ZERO });
+        let silence =
+            settings::integer_at(settings::DICTATION_SILENCE, settings::DICTATION_SILENCE_DEFAULT);
+        let hush = Hush::new(Duration::from_secs(u64::try_from(silence).unwrap_or(0)), now);
+        self.taking = Some(Taking {
+            dictation,
+            started: now,
+            progressed: now,
+            since_audio: Duration::ZERO,
+            hush,
+        });
     }
 
     fn finish(&mut self, events: &Receiver<Event>, on_change: &dyn Fn()) {
@@ -651,7 +753,7 @@ impl On {
             self.give_back(recognizer);
             publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change);
         }
-        self.trigger.done();
+        self.trigger.abandon();
     }
 
     fn failed(&mut self, err: &DictationError, on_change: &dyn Fn()) {
@@ -706,7 +808,8 @@ impl On {
 }
 
 /// A press made while the text was being decoded must not start another dictation, but a
-/// settings command sent meanwhile still has to arrive.
+/// settings command sent meanwhile still has to arrive, and so does a release: it is what frees
+/// a key still held when a click finished its dictation.
 fn drop_keys(events: &Receiver<Event>, again: &Sender<Event>) {
     let kept: Vec<Event> = events
         .try_iter()
@@ -714,10 +817,7 @@ fn drop_keys(events: &Receiver<Event>, again: &Sender<Event>) {
             !matches!(
                 event,
                 Event::Progress(_)
-                    | Event::Command(
-                        Command::KeyPressed | Command::KeyReleased | Command::Cancel,
-                        _
-                    )
+                    | Event::Command(Command::KeyPressed | Command::Cancel | Command::Finish, _)
             )
         })
         .collect();
@@ -886,13 +986,154 @@ mod tests {
     #[test]
     fn a_settings_command_sent_while_decoding_survives_the_drain() {
         let (events_out, events) = channel();
-        for command in [Command::KeyPressed, Command::Use("small"), Command::KeyReleased] {
+        for command in
+            [Command::KeyPressed, Command::Use("small"), Command::Finish, Command::KeyReleased]
+        {
             events_out.send(Event::Command(command, Instant::now())).unwrap();
         }
         drop_keys(&events, &events_out);
         let left: Vec<Event> = events.try_iter().collect();
-        assert_eq!(left.len(), 1);
+        assert_eq!(left.len(), 2);
         assert!(matches!(left[0], Event::Command(Command::Use("small"), _)));
+        assert!(matches!(left[1], Event::Command(Command::KeyReleased, _)));
+    }
+
+    #[test]
+    fn a_click_finishes_a_tapped_dictation_like_a_second_tap() {
+        let (mut trigger, start) = (Trigger::default(), Instant::now());
+        trigger.pressed(start);
+        trigger.released(at(start, 100));
+        assert_eq!(trigger.finish_now(), Action::Finish);
+        assert_eq!(trigger.finish_now(), Action::Nothing);
+        trigger.done();
+        assert_eq!(trigger.pressed(at(start, 3000)), Action::Start);
+    }
+
+    #[test]
+    fn a_click_during_a_hold_leaves_the_held_key_spent_until_released() {
+        let (mut trigger, start) = (Trigger::default(), Instant::now());
+        trigger.pressed(start);
+        assert_eq!(trigger.finish_now(), Action::Finish);
+        trigger.done();
+        assert_eq!(trigger.pressed(at(start, 900)), Action::Nothing);
+        assert_eq!(trigger.released(at(start, 1200)), Action::Nothing);
+        assert_eq!(trigger.pressed(at(start, 2000)), Action::Start);
+    }
+
+    #[test]
+    fn a_cancel_during_a_hold_ignores_the_repeats_that_follow() {
+        let (mut trigger, start) = (Trigger::default(), Instant::now());
+        trigger.pressed(start);
+        trigger.abandon();
+        assert_eq!(trigger.pressed(at(start, 900)), Action::Nothing);
+        trigger.released(at(start, 1200));
+        assert_eq!(trigger.pressed(at(start, 2000)), Action::Start);
+    }
+
+    #[test]
+    fn a_cancelled_tap_lets_the_next_press_start() {
+        let (mut trigger, start) = (Trigger::default(), Instant::now());
+        trigger.pressed(start);
+        trigger.released(at(start, 100));
+        trigger.abandon();
+        assert_eq!(trigger.pressed(at(start, 2000)), Action::Start);
+    }
+
+    #[test]
+    fn a_click_with_nothing_running_does_nothing() {
+        assert_eq!(Trigger::default().finish_now(), Action::Nothing);
+    }
+
+    #[test]
+    fn only_a_tapped_dictation_is_hands_free() {
+        let (mut trigger, start) = (Trigger::default(), Instant::now());
+        trigger.pressed(start);
+        assert!(!trigger.hands_free());
+        trigger.released(at(start, 100));
+        assert!(trigger.hands_free());
+    }
+
+    const FIVE: Duration = Duration::from_secs(5);
+
+    /// Feeds one progress every 100 ms for `millis`, all at the same level and words.
+    fn feed(hush: &mut Hush, start: Instant, from: u64, millis: u64, level: f32, words: &str) {
+        for step in (from..from + millis).step_by(100) {
+            hush.heard(level, words, "", at(start, step));
+        }
+    }
+
+    #[test]
+    fn exact_zeros_from_a_gated_microphone_end_a_hands_free_dictation() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        feed(&mut hush, start, 0, 1000, 0.05, "");
+        feed(&mut hush, start, 1000, 7000, 0.0, "");
+        // The smoothed level takes a few buffers to fall under the floor once speech stops.
+        assert!(!hush.over(true, at(start, 6200)));
+        assert!(hush.over(true, at(start, 6300)));
+    }
+
+    #[test]
+    fn a_noise_floor_below_the_threshold_is_silence() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        feed(&mut hush, start, 0, 6000, 0.003, "");
+        assert!(hush.over(true, at(start, 5000)));
+    }
+
+    #[test]
+    fn a_voice_above_the_floor_keeps_it_going() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        feed(&mut hush, start, 0, 8000, 0.02, "");
+        assert!(!hush.over(true, at(start, 8000)));
+    }
+
+    #[test]
+    fn new_words_at_a_low_level_count_as_voice() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        hush.heard(0.001, "uno", "", at(start, 2000));
+        hush.heard(0.001, "uno", "dos", at(start, 4000));
+        hush.heard(0.001, "uno dos", "tres", at(start, 6000));
+        assert!(!hush.over(true, at(start, 10_900)));
+        assert!(hush.over(true, at(start, 11_000)));
+    }
+
+    #[test]
+    fn words_reworded_on_silence_are_not_voice() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        hush.heard(0.0, "", "hola que tal", at(start, 500));
+        hush.heard(0.0, "", "hola, qué tal", at(start, 2000));
+        hush.heard(0.0, "hola", "qué", at(start, 4000));
+        assert!(hush.over(true, at(start, 5500)));
+    }
+
+    #[test]
+    fn a_held_key_is_never_ended_by_silence() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        feed(&mut hush, start, 0, 20_000, 0.0, "");
+        assert!(!hush.over(false, at(start, 20_000)));
+    }
+
+    #[test]
+    fn silence_set_to_off_never_ends_it() {
+        let start = Instant::now();
+        let mut hush = Hush::new(Duration::ZERO, start);
+        feed(&mut hush, start, 0, 20_000, 0.0, "");
+        assert!(!hush.over(true, at(start, 20_000)));
+    }
+
+    #[test]
+    fn a_single_knock_is_not_voice() {
+        let start = Instant::now();
+        let mut hush = Hush::new(FIVE, start);
+        hush.heard(0.0, "", "", at(start, 1000));
+        hush.heard(0.01, "", "", at(start, 1100));
+        feed(&mut hush, start, 1200, 5000, 0.0, "");
+        assert!(hush.over(true, at(start, 5000)));
     }
 
     #[test]

@@ -9,21 +9,38 @@ ColumnLayout {
 
     required property var theme
     required property var hub
+    required property var dictation
     required property var shows
 
     /// Asks for the jiggle's own group in Settings.
     signal settingsWanted()
+    signal dictationSettingsWanted()
 
     Layout.fillWidth: true
     spacing: section.theme.pad
 
     SectionLabel {
         theme: section.theme
+        visible: section.shows("dictation")
+        text: "DICTATION"
+    }
+
+    DictationCard {
+        theme: section.theme
+        dictation: section.dictation
+        visible: section.shows("dictation")
+        onSettingsWanted: section.dictationSettingsWanted()
+    }
+
+    SectionLabel {
+        theme: section.theme
+        visible: section.shows("mouse-jiggle")
         text: "MOUSE JIGGLE"
     }
 
     Card {
         theme: section.theme
+        visible: section.shows("mouse-jiggle")
         spacing: section.theme.gap
 
         RowLayout {

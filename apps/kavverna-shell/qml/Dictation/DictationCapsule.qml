@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
+import "../Shared"
 
 /// The pill itself: a capsule holding the torch, the voice and the clock, widening for the
 /// words as they arrive. Knows nothing of windows, so it can be drawn anywhere.
@@ -17,6 +18,9 @@ Item {
     property int elapsed: 0
     property bool present: false
     property int maxWidth: capsule.theme.pillMaxWidth
+
+    signal finishWanted()
+    signal cancelWanted()
 
     // The numbering DictationView gives each phase.
     readonly property int loading: 2
@@ -128,12 +132,25 @@ Item {
     readonly property int inset: capsule.theme.pad
     readonly property int trailing: capsule.inset + capsule.theme.gapTight
     readonly property int slotWidth: meter.implicitWidth
+    readonly property int controlsWidth: controls.implicitWidth + capsule.theme.gapSnug
+    // Slides to nothing once listening ends, so the clock settles into the room the buttons
+    // leave instead of jumping into it.
+    property int controlsRoom: capsule.hearing ? capsule.controlsWidth : 0
+    Behavior on controlsRoom {
+        enabled: capsule.present && capsule.motion
+        NumberAnimation { duration: capsule.theme.motionCalm; easing.type: Easing.OutCubic }
+    }
+    /// Where the buttons sit in the capsule's own coordinates, from the layout rather than the
+    /// entrance's scale and rise, so it names where they will be clicked.
+    readonly property rect clickable: Qt.rect(body.x + controls.x, body.y + controls.y,
+                                              controls.width, controls.height)
     readonly property bool clockShown: !capsule.refused
     readonly property bool hasWords: !capsule.refused
                                      && capsule.settled.length + capsule.tentative.length > 0
     readonly property int fixedWidth: capsule.inset + torch.implicitWidth + capsule.theme.gapSnug
         + capsule.slotWidth + capsule.trailing
         + (capsule.clockShown ? capsule.theme.gap + timeLabel.implicitWidth : 0)
+        + capsule.controlsRoom
     readonly property int roomForWords: capsule.maxWidth - capsule.fixedWidth - capsule.theme.gap
     readonly property bool overflowing: spoken.implicitWidth > capsule.roomForWords
     readonly property int target: capsule.fixedWidth + (capsule.hasWords
@@ -330,10 +347,38 @@ Item {
             }
         }
 
+        Row {
+            id: controls
+
+            x: body.width - capsule.trailing - capsule.controlsRoom + capsule.theme.gapSnug
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: capsule.theme.gapTight
+            opacity: capsule.hearing ? 1 : 0
+            visible: opacity > 0
+            enabled: capsule.hearing
+            Behavior on opacity {
+                NumberAnimation { duration: capsule.theme.motionQuick }
+            }
+
+            IconButton {
+                theme: capsule.theme
+                source: "dialog-ok-apply"
+                text: "Finish and paste"
+                onClicked: capsule.finishWanted()
+            }
+
+            IconButton {
+                theme: capsule.theme
+                source: "window-close-symbolic"
+                text: "Cancel"
+                onClicked: capsule.cancelWanted()
+            }
+        }
+
         Text {
             id: timeLabel
             anchors.right: parent.right
-            anchors.rightMargin: capsule.trailing
+            anchors.rightMargin: capsule.trailing + capsule.controlsRoom
             anchors.verticalCenter: parent.verticalCenter
             visible: capsule.clockShown
             text: capsule.clock(capsule.elapsed)

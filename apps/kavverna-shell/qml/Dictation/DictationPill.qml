@@ -61,8 +61,8 @@ Window {
     height: capsule.implicitHeight
     visible: pill.present || capsule.reveal > 0
     color: "transparent"
-    // Nothing on it takes a click, and its transparent room would otherwise swallow clicks
-    // meant for the window underneath.
+    // Only the buttons take a click, and only while listening: the transparent room around the
+    // capsule would otherwise swallow clicks meant for the window underneath.
     flags: Qt.FramelessWindowHint | Qt.WindowTransparentForInput
     // Declared inside the panel's window, which would otherwise make this its transient
     // child, and a transient of a hidden window is never mapped.
@@ -74,6 +74,11 @@ Window {
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.scope: "kavverna-dictation"
     LayerShell.Window.screenConfiguration: LayerShell.Window.ScreenFromQWindow
+
+    readonly property rect clicks: pill.view.phase === capsule.listening && pill.present
+                                   ? capsule.clickable : Qt.rect(0, 0, 0, 0)
+    onClicksChanged: pill.view.take_clicks(pill, Math.floor(pill.clicks.x),
+        Math.floor(pill.clicks.y), Math.ceil(pill.clicks.width), Math.ceil(pill.clicks.height))
 
     DictationCapsule {
         id: capsule
@@ -88,5 +93,7 @@ Window {
         level: pill.view.level
         silent: pill.view.silent
         present: pill.present
+        onFinishWanted: pill.view.finish()
+        onCancelWanted: pill.view.cancel()
     }
 }

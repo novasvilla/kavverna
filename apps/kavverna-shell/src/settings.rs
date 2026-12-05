@@ -62,6 +62,8 @@ pub const DICTATION_WORDS: &str = "dictation.words";
 pub const DICTATION_REPLACEMENTS: &str = "dictation.replacements";
 /// The graphics card speech is recognised on, numbered as `dictation::cards` lists them.
 pub const DICTATION_CARD: &str = "dictation.card";
+/// Seconds without voice after which a hands-free dictation finishes by itself; 0 never.
+pub const DICTATION_SILENCE: &str = "dictation.silence";
 /// Where the panel opens: 0 beside the tray icon, 1 where it was left, 2 the bottom right
 /// corner the panel has always used.
 pub const PLACEMENT: &str = "placement";
@@ -137,6 +139,8 @@ pub const DICTATION_MODEL_DEFAULT: &str = "";
 pub const DICTATION_LANGUAGE_DEFAULT: &str = "es";
 /// -1 picks the card automatically.
 pub const DICTATION_CARD_DEFAULT: i64 = -1;
+pub const DICTATION_SILENCE_DEFAULT: i64 = 5;
+pub const DICTATION_SILENCES: [i64; 4] = [0, 3, 5, 10];
 
 pub const SHELF_EDGE_STRIP_DEFAULT: bool = true;
 /// Parked items are deliberate; a shelf that forgot them at logout would defeat the parking.

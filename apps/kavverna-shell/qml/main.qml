@@ -72,7 +72,7 @@ Window {
         ["volume-mixer", "output-switcher", "microphone-tools"],
         ["system-monitor", "network-monitor", "agent-usage"],
         ["clipboard-history", "clipboard-auto-clear", "clean-url", "clipboard-transform", "shelf"],
-        ["mouse-jiggle"]
+        ["mouse-jiggle", "dictation"]
     ]
 
     function pageShown(which) {
@@ -758,10 +758,15 @@ Window {
                     theme: theme
                     shows: root.shows
                     hub: hub
+                    dictation: dictation
                     visible: !hub.showing_settings && root.page === root.toolsPage
                              && root.pageShown(root.toolsPage)
                     onSettingsWanted: {
                         settingsPage.openSection = "TOOLS"
+                        hub.show_settings(true)
+                    }
+                    onDictationSettingsWanted: {
+                        settingsPage.openSection = "DICTATION"
                         hub.show_settings(true)
                     }
                 }
