@@ -1,5 +1,6 @@
 use crate::dictation_delivery::{Delivered, Delivery};
 use crate::settings;
+use crate::tray::{self, Dictating};
 use crate::utilities::{self, Part};
 use dictation::{
     AdoptError, CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
@@ -727,14 +728,24 @@ fn capitalised(text: &str) -> String {
 /// The dictation's own snapshots are built from scratch, so the download they know nothing
 /// about is carried over rather than wiped.
 fn publish(mut snapshot: Snapshot, on_change: &dyn Fn()) {
-    {
+    let phase = snapshot.phase;
+    let was = {
         let mut held = lock();
+        let was = held.as_ref().map(|old| old.phase);
         if let Some(old) = held.take() {
             snapshot.download = old.download;
             snapshot.download_failed = old.download_failed;
             snapshot.found = old.found;
         }
         *held = Some(snapshot);
+        was
+    };
+    if was != Some(phase) {
+        tray::follow_dictation(match phase {
+            Phase::Loading | Phase::Listening => Dictating::Listening,
+            Phase::Thinking => Dictating::Thinking,
+            _ => Dictating::No,
+        });
     }
     on_change();
 }

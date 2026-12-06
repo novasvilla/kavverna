@@ -1,4 +1,5 @@
 use crate::actions::Action;
+use crate::app_icon::{Fire, Palette};
 use crate::command::{self, Command};
 use crate::settings;
 use crate::{app_icon, mixer_state, panel, updates_state};
@@ -22,13 +23,16 @@ const EXTENSIONS: [(&str, u64); 3] = [("15 minutes", 15), ("30 minutes", 30), ("
 
 /// Everything the tray draws, and nothing finer. Every update makes ksni rebuild each property
 /// and the whole menu and redraw both icon sizes, so the tray is updated only when this value
-/// changes: a hold changing, or a timed hold crossing into another minute.
+/// changes: a hold changing, a timed hold crossing into another minute, or the dictation's
+/// flame moving to its next frame six times a second while it listens.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct StatusIcon {
     pub awake: bool,
     /// Whole minutes left, never below one while any time is, so the last minute reads as one
     /// rather than as nothing.
     pub minutes_left: Option<u64>,
+    /// Written only by the dictation's own thread, never by `show_status`.
+    pub fire: Fire,
 }
 
 impl StatusIcon {
@@ -36,6 +40,7 @@ impl StatusIcon {
         Self {
             awake,
             minutes_left: remaining.filter(|_| awake).map(|left| (left.as_secs() / 60).max(1)),
+            fire: Fire::Out,
         }
     }
 
@@ -156,7 +161,7 @@ impl Tray for StatusIcon {
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        app_icon::mark(self.awake)
+        app_icon::burning(self.awake, self.fire)
     }
 
     fn tool_tip(&self) -> ToolTip {
@@ -288,10 +293,98 @@ pub fn is_registered() -> bool {
     SHOWN.get().is_some_and(|icon| icon.lock().is_ok_and(|held| held.is_some()))
 }
 
-/// Shows `showing` on the icon. False when no tray has answered yet.
+/// Shows `showing` on the icon, leaving whatever dictation burns above it. False when no tray
+/// has answered yet.
 pub fn show_status(showing: StatusIcon) -> bool {
     let handle = SHOWN.get().and_then(|icon| icon.lock().ok().and_then(|held| held.clone()));
-    handle.and_then(|handle| handle.update(move |icon| *icon = showing)).is_some()
+    handle
+        .and_then(|handle| {
+            handle.update(move |icon| *icon = StatusIcon { fire: icon.fire, ..showing })
+        })
+        .is_some()
+}
+
+fn show_fire(fire: Fire) -> bool {
+    let handle = SHOWN.get().and_then(|icon| icon.lock().ok().and_then(|held| held.clone()));
+    handle.and_then(|handle| handle.update(move |icon| icon.fire = fire)).is_some()
+}
+
+/// What dictation is doing, as far as the tray cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dictating {
+    No,
+    Listening,
+    Thinking,
+}
+
+const FLAME_EVERY: Duration = Duration::from_millis(166);
+
+static DICTATING: OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Dictating>>> = OnceLock::new();
+
+/// Called on every change of the dictation's phase. Returns at once: the flame is drawn on a
+/// thread of its own, which sleeps until dictation starts and stops redrawing when it ends.
+pub fn follow_dictation(dictating: Dictating) {
+    let sender = DICTATING.get_or_init(|| {
+        let (sender, changes) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("kavverna-tray-flame".into())
+            .spawn(move || flame(&changes));
+        if let Err(err) = spawned {
+            tracing::warn!(%err, "the tray flame could not start");
+        }
+        std::sync::Mutex::new(sender)
+    });
+    if let Ok(sender) = sender.lock() {
+        let _ = sender.send(dictating);
+    }
+}
+
+/// The palette the pill burns in: the chosen one, or the torch with the themes removed.
+fn shown_palette() -> Palette {
+    if !settings::is_installed(feature_catalog::Feature::Themes) {
+        return Palette::Torch;
+    }
+    Palette::named(&settings::text_at(settings::THEME, settings::THEME_DEFAULT))
+}
+
+fn flame(changes: &std::sync::mpsc::Receiver<Dictating>) {
+    use std::sync::mpsc::RecvTimeoutError;
+
+    let mut dictating = Dictating::No;
+    let mut palette = Palette::default();
+    let mut frame = 0;
+    let mut shown: Option<Fire> = None;
+    loop {
+        let next = if dictating == Dictating::Listening {
+            match changes.recv_timeout(FLAME_EVERY) {
+                Ok(next) => Some(next),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        } else {
+            match changes.recv() {
+                Ok(next) => Some(next),
+                Err(_) => return,
+            }
+        };
+        if let Some(next) = next {
+            if dictating == Dictating::No && next != Dictating::No {
+                palette = shown_palette();
+            }
+            dictating = next;
+        }
+        let fire = match dictating {
+            Dictating::No => Fire::Out,
+            Dictating::Listening => {
+                frame = (frame + 1) % app_icon::FLAME_FRAMES;
+                Fire::Burning(palette, frame)
+            }
+            Dictating::Thinking => Fire::Banked(palette),
+        };
+        if shown != Some(fire) && show_fire(fire) {
+            shown = Some(fire);
+        }
+    }
 }
 
 /// Returns at once and keeps asking in the background. Blocking here would hold the interface
