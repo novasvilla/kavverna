@@ -391,8 +391,9 @@ minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIK
   on the day of the release rather than against what is on your machine now.</p>
 
   <h3>Updates</h3>
-  <p>Either route above is a pacman install, and a pacman install can update itself once updates
-  are switched on under Settings, Updates. They are off by default. The update is the release
+  <p>Updates are off by default, so Kavverna sends nothing anywhere until you allow it. Turning
+  them on is recommended, under Settings → Updates. Either route above is a pacman install, and a
+  pacman install can update itself once they are on. The update is the release
   package, so a copy built with <code>makepkg</code> is replaced by the prebuilt one the first
   time it updates. A binary run from anywhere other than <code>/usr/bin</code> never updates
   itself.</p>
@@ -439,10 +440,15 @@ minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIK
   <h2>What is next</h2>
   <p>In roughly this order. Anything here is a good place to start if you want to help.</p>
   <ul>
+    <li><strong>Transcribing an audio file</strong> with the same speech models dictation
+    uses, in 0.7.2.</li>
+    <li><strong>A dictation history</strong> of earlier takes.</li>
+    <li><strong>Cleaning up the text after dictating</strong>, before it is pasted.</li>
+    <li><strong>More speech engines and models</strong> to choose from.</li>
+    <li><strong>Keeping the sound output you chose</strong> when a monitor or headset
+    reconnects.</li>
     <li><strong>Monitor alerts</strong> for sustained load, heat, memory pressure or low
     storage.</li>
-    <li><strong>Transcribing an audio file</strong> with the same speech models dictation
-    uses.</li>
     <li><strong>Pasting straight from the picker</strong> into the application you were in,
     which needs synthetic input and is why it is not here yet.</li>
     <li><strong>Text snippets</strong>, expanded through the input method so they need no

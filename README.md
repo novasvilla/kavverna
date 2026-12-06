@@ -356,8 +356,9 @@ yourself is the recommended route.
 
 ### Updates
 
-Either route above is a pacman install, and a pacman install can update itself once updates
-are switched on under Settings, Updates. They are off by default. The update is the release
+Updates are off by default, so Kavverna sends nothing anywhere until you allow it. Turning them
+on is recommended, under Settings → Updates. Either route above is a pacman install, and a pacman
+install can update itself once they are on. The update is the release
 package, so a copy built with `makepkg` is replaced by the prebuilt one the first time it
 updates. A binary run from anywhere other than `/usr/bin` never updates itself.
 
@@ -437,8 +438,12 @@ Being straight about this up front, because these limits are not going away:
 
 In roughly this order. Anything here is a good place to start if you want to help.
 
+- **Transcribing an audio file** with the same speech models dictation uses, in 0.7.2.
+- **A dictation history** of earlier takes.
+- **Cleaning up the text after dictating**, before it is pasted.
+- **More speech engines and models** to choose from.
+- **Keeping the sound output you chose** when a monitor or headset reconnects.
 - **Monitor alerts** for sustained load, heat, memory pressure or low storage.
-- **Transcribing an audio file** with the same speech models dictation uses.
 - **Pasting straight from the picker** into the application you were in, which needs synthetic
   input and is why it is not here yet.
 - **Text snippets**, expanded through the input method rather than by typing keystrokes, so it
