@@ -132,8 +132,19 @@ impl Dictation {
     /// Stops recording and decodes the whole recording once, which is what the user gets.
     /// The final pass runs on the calling thread and takes seconds after a long take.
     /// The recognizer is handed back for the next dictation; `None` only if the worker panicked.
-    pub fn finish(mut self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
-        let Recording { mut recognizer, recorded } = match self.stop_recording() {
+    pub fn finish(self) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
+        self.finish_after(|| {})
+    }
+
+    /// `finish`, calling `closed` as soon as the source has been let go and before the final
+    /// pass, so whatever it sets off cannot reach the recording.
+    pub fn finish_after(
+        mut self,
+        closed: impl FnOnce(),
+    ) -> (Result<String, DictationError>, Option<Box<dyn Recognizer>>) {
+        let recording = self.stop_recording();
+        closed();
+        let Recording { mut recognizer, recorded } = match recording {
             Ok(recording) => recording,
             Err(error) => return (Err(error), None),
         };

@@ -3,9 +3,9 @@ use crate::settings;
 use crate::tray::{self, Dictating};
 use crate::utilities::{self, Part};
 use dictation::{
-    AdoptError, CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
-    MODEL_SOURCE, Microphone, Model, ModelStore, Placer, Progress, Recognizer, VAD, VAD_SOURCE,
-    Vocabulary, WhisperRecognizer,
+    AdoptError, CATALOGUE, Card, Chime, Config, Device, Dictation, DictationError, DownloadError,
+    Engine, MODEL_SOURCE, Microphone, Model, ModelStore, Placer, Progress, Recognizer, VAD,
+    VAD_SOURCE, Vocabulary, WhisperRecognizer,
 };
 use feature_catalog::Feature;
 use kde_bridge::windows::WindowRef;
@@ -967,6 +967,11 @@ impl On {
             Ok(microphone) => microphone,
             Err(err) => return self.failed(&err, on_change),
         };
+        // After the microphone, never before, so it cannot hold the first words back. Left in
+        // the recording: a click this short and soft transcribes to nothing.
+        if sounds() {
+            Chime::Ready.play();
+        }
         // Known before the pill shows: it picks its screen once, as it appears.
         self.output = output_of(self.delivery.active_window().as_ref());
         self.notice = if surveyed().card_missing() {
@@ -1026,7 +1031,11 @@ impl On {
         };
         let taking_seconds = taking.started.elapsed().as_secs_f32();
         publish(Snapshot { phase: Phase::Thinking, ..get() }, on_change);
-        let (text, recognizer) = taking.dictation.finish();
+        let (text, recognizer) = taking.dictation.finish_after(|| {
+            if sounds() {
+                Chime::Done.play();
+            }
+        });
         self.give_back(recognizer);
         match &text {
             Ok(text) => tracing::info!(
@@ -1116,6 +1125,10 @@ impl On {
             .unwrap_or_else(|| *self.main_device.get_or_insert_with(dictation::main_device));
         Some(Choice { model, vad: vad_in(&dir), device, language })
     }
+}
+
+fn sounds() -> bool {
+    settings::bool_at(settings::DICTATION_SOUNDS, settings::DICTATION_SOUNDS_DEFAULT)
 }
 
 /// A card that has vanished, as one hidden by a driver mismatch does, falls back to the

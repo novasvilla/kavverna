@@ -42,6 +42,7 @@ pub mod qobject {
         #[qproperty(QString, cards_json)]
         #[qproperty(bool, card_missing)]
         #[qproperty(i32, silence)]
+        #[qproperty(bool, sounds)]
         type DictationView = super::DictationViewRust;
     }
 
@@ -58,6 +59,8 @@ pub mod qobject {
         fn choose_enabled(self: Pin<&mut DictationView>, on: bool);
         #[qinvokable]
         fn choose_silence(self: Pin<&mut DictationView>, seconds: i32);
+        #[qinvokable]
+        fn choose_sounds(self: Pin<&mut DictationView>, on: bool);
         /// The window takes clicks inside this rectangle only, and none at all while it is
         /// empty, so the room around the pill never swallows a click meant for what is below.
         #[qinvokable]
@@ -115,6 +118,7 @@ pub struct DictationViewRust {
     cards_json: QString,
     card_missing: bool,
     silence: i32,
+    sounds: bool,
 }
 
 const LANGUAGES: [&str; 3] = ["es", "en", "auto"];
@@ -142,18 +146,20 @@ impl qobject::DictationView {
         if let Ok(mut view) = VIEW.lock() {
             *view = Some(thread);
         }
-        let (language, words, card, silence) = settings::read(|prefs| {
+        let (language, words, card, silence, sounds) = settings::read(|prefs| {
             (
                 prefs.text(settings::DICTATION_LANGUAGE, settings::DICTATION_LANGUAGE_DEFAULT),
                 dictation_state::words_in(prefs).join(", "),
                 prefs.integer(settings::DICTATION_CARD, settings::DICTATION_CARD_DEFAULT),
                 prefs.integer(settings::DICTATION_SILENCE, settings::DICTATION_SILENCE_DEFAULT),
+                prefs.bool(settings::DICTATION_SOUNDS, settings::DICTATION_SOUNDS_DEFAULT),
             )
         });
         self.as_mut().set_language(QString::from(&language));
         self.as_mut().set_words(QString::from(&words));
         self.as_mut().set_card(i32::try_from(card).unwrap_or(-1));
         self.as_mut().set_silence(i32::try_from(silence).unwrap_or(0));
+        self.as_mut().set_sounds(sounds);
         self.apply(dictation_state::get());
     }
 
@@ -175,6 +181,12 @@ impl qobject::DictationView {
             && settings::put_integer(settings::DICTATION_SILENCE, seconds)
         {
             self.set_silence(i32::try_from(seconds).unwrap_or(0));
+        }
+    }
+
+    fn choose_sounds(self: Pin<&mut Self>, on: bool) {
+        if settings::put_bool(settings::DICTATION_SOUNDS, on) {
+            self.set_sounds(on);
         }
     }
 

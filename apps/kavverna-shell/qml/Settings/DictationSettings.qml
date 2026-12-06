@@ -10,7 +10,7 @@ Section {
     required property var shows
 
     title: "DICTATION"
-    detail: "Speech model, language, silence, words, graphics card"
+    detail: "Speech model, language, silence, sounds, words, graphics card"
     spacing: dictationSection.theme.pad
     onOpenChanged: if (open) dictationSection.dictation.survey()
     visible: dictationSection.shows("dictation")
@@ -173,6 +173,13 @@ Section {
         ]
         current: dictationSection.dictation.silence
         onPicked: (value) => dictationSection.dictation.choose_silence(value)
+    }
+
+    SettingRow {
+        theme: dictationSection.theme
+        title: "Sounds"
+        on: dictationSection.dictation.sounds
+        onToggled: (value) => dictationSection.dictation.choose_sounds(value)
     }
 
     ColumnLayout {

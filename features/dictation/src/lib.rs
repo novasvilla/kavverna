@@ -1,6 +1,7 @@
 //! Turning speech into text typed where the user is working.
 
 pub mod agreement;
+mod chime;
 mod engine;
 mod microphone;
 mod models;
@@ -11,6 +12,7 @@ mod source;
 pub mod vocabulary;
 mod whisper;
 
+pub use chime::Chime;
 pub use engine::Engine;
 pub use microphone::Microphone;
 pub use models::{

@@ -68,6 +68,8 @@ pub const DICTATION_REPLACEMENTS: &str = "dictation.replacements";
 pub const DICTATION_CARD: &str = "dictation.card";
 /// Seconds without voice after which a hands-free dictation finishes by itself; 0 never.
 pub const DICTATION_SILENCE: &str = "dictation.silence";
+/// A soft tick when the microphone is ready and another when the take ends.
+pub const DICTATION_SOUNDS: &str = "dictation.sounds";
 /// Catalogue ids deleted in Kavverna, never adopted again from another app's folder until
 /// downloaded on purpose.
 pub const DICTATION_MODELS_DECLINED: &str = "dictation.models_declined";
@@ -147,6 +149,7 @@ pub const DICTATION_LANGUAGE_DEFAULT: &str = "es";
 pub const DICTATION_CARD_DEFAULT: i64 = -1;
 pub const DICTATION_SILENCE_DEFAULT: i64 = 5;
 pub const DICTATION_SILENCES: [i64; 4] = [0, 3, 5, 10];
+pub const DICTATION_SOUNDS_DEFAULT: bool = true;
 
 pub const SHELF_EDGE_STRIP_DEFAULT: bool = switched_on_by_default(Feature::Shelf);
 /// Parked items are deliberate; a shelf that forgot them at logout would defeat the parking.
@@ -425,6 +428,15 @@ mod tests {
     /// Never saved: the path sits under a directory that does not exist.
     fn blank() -> Preferences {
         Preferences::load_from("/nonexistent/kavverna-test/settings.json")
+    }
+
+    #[test]
+    fn dictation_sounds_are_on_until_switched_off() {
+        let mut prefs = blank();
+        assert!(prefs.bool(DICTATION_SOUNDS, DICTATION_SOUNDS_DEFAULT));
+        prefs.set_bool(DICTATION_SOUNDS, false);
+        assert!(!prefs.bool(DICTATION_SOUNDS, DICTATION_SOUNDS_DEFAULT));
+        assert_eq!(DICTATION_SOUNDS, "dictation.sounds");
     }
 
     #[test]

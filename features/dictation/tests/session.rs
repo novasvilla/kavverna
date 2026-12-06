@@ -538,3 +538,41 @@ fn a_fast_recognizer_keeps_passing_live() {
     dictation.cancel();
     assert!(calls.lengths().len() >= 3);
 }
+
+/// Says when it is dropped, which for a microphone is when it leaves the graph.
+struct Closing(Arc<AtomicBool>);
+
+impl AudioSource for Closing {
+    fn drain(&mut self, into: &mut Vec<f32>) -> Result<(), DictationError> {
+        into.extend(tone(0.5));
+        Ok(())
+    }
+
+    fn level(&self) -> f32 {
+        0.5
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn finish_lets_the_source_go_before_saying_it_has_and_before_the_final_pass() {
+    let closed = Arc::new(AtomicBool::new(false));
+    let (recognizer, calls) = scripted(vec![vec![segment("hola", 0, 500)]]);
+    let source = Box::new(Closing(Arc::clone(&closed)));
+    let (dictation, progress) = start(config(Duration::from_secs(3600)), source, recognizer);
+    wait_for(&progress, |p| p.since_audio < Duration::from_millis(100));
+
+    let mut told = None;
+    let (text, _) = dictation.finish_after(|| {
+        told = Some((closed.load(Ordering::SeqCst), calls.lengths().len()));
+    });
+
+    assert_eq!(told, Some((true, 0)), "told before the source closed or after the final pass");
+    assert!(!text.unwrap().is_empty());
+    assert_eq!(calls.lengths().len(), 1);
+}
