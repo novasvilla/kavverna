@@ -1087,12 +1087,17 @@ impl On {
             )
         });
         let model = model_in(&dir, &chosen)?;
-        let device = match i32::try_from(card) {
-            Ok(index) if index >= 0 => Device::Gpu(index),
-            _ => *self.main_device.get_or_insert_with(dictation::main_device),
-        };
+        let device = saved_card(card, &surveyed().cards)
+            .unwrap_or_else(|| *self.main_device.get_or_insert_with(dictation::main_device));
         Some(Choice { model, vad: vad_in(&dir), device, language })
     }
+}
+
+/// A card that has vanished, as one hidden by a driver mismatch does, falls back to the
+/// automatic pick rather than to whatever whisper.cpp makes of an index it does not have.
+fn saved_card(card: i64, cards: &[Card]) -> Option<Device> {
+    let index = i32::try_from(card).ok().filter(|index| *index >= 0)?;
+    cards.iter().any(|known| known.index == index).then_some(Device::Gpu(index))
 }
 
 /// A press made while the text was being decoded must not start another dictation, but a
@@ -1225,6 +1230,14 @@ mod tests {
     #[test]
     fn progress_gone_for_five_seconds_is_a_stall() {
         assert!(stalled(Duration::ZERO, Duration::from_secs(5), false));
+    }
+
+    #[test]
+    fn a_saved_card_that_has_vanished_reads_as_automatic() {
+        let integrated = Card { index: 0, description: String::new(), integrated: true, memory: 0 };
+        assert_eq!(saved_card(0, std::slice::from_ref(&integrated)), Some(Device::Gpu(0)));
+        assert_eq!(saved_card(1, std::slice::from_ref(&integrated)), None);
+        assert_eq!(saved_card(-1, std::slice::from_ref(&integrated)), None);
     }
 
     #[test]
