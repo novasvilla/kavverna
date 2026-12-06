@@ -100,6 +100,96 @@
   .note p { margin: 0; }
   footer { padding: 48px 0 72px; border-top: 1px solid var(--hairline); color: var(--ink-faint); font-size: 14px; }
   footer a { color: var(--ink-dim); }
+
+  .dictate { margin: 22px 0 30px; }
+  .dictate .stage { display: grid; gap: 18px; }
+  @media (min-width: 700px) { .dictate .stage:not(.moving) { grid-template-columns: 1fr 1fr; } }
+  .dictate .stage.moving > .scene { grid-area: 1 / 1; opacity: 0; transition: opacity 0.6s; }
+  .dictate .stage.moving > .scene.on { opacity: 1; }
+  .dictate .scene { container-type: inline-size; }
+  .dictate .desk {
+    position: relative; aspect-ratio: 16 / 9; overflow: hidden;
+    border: 1px solid var(--hairline); border-radius: 12px;
+    background: radial-gradient(110% 80% at 15% 0%, #2a2117, transparent 60%), linear-gradient(160deg, #191a1f, #0e0f12);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  .dictate .label { margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--ink-faint); }
+  .dictate .panel { position: absolute; inset: auto 0 0; height: 16px; background: rgba(255, 255, 255, 0.04); border-top: 1px solid rgba(255, 255, 255, 0.06); }
+
+  .dictate .win {
+    position: absolute; inset: 16% 5% 25%; overflow: hidden;
+    border-radius: 8px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    display: flex; flex-direction: column;
+  }
+  .dictate .bar { flex: none; height: 26px; position: relative; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  .dictate .bar i { position: absolute; right: 10px; display: flex; gap: 7px; }
+  .dictate .bar i::before, .dictate .bar i::after, .dictate .bar b { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; opacity: 0.35; }
+  .dictate .body { flex: 1; padding: 10px 14px; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; }
+  .dictate .body p { margin: 0; color: inherit; }
+  .dictate .caret { display: inline-block; width: 2px; height: 1.2em; margin-left: 1px; vertical-align: -0.2em; background: currentColor; }
+  .dictate .caret.off { visibility: hidden; }
+  .dictate .typed { border-radius: 3px; transition: background-color 0.9s; }
+  .dictate .typed.fresh { background-color: rgba(233, 180, 76, 0.32); transition: none; }
+
+  .dictate .term { background: #1b1c20; color: #d9dce2; }
+  .dictate .term .bar { background: #24262c; color: var(--ink-dim); border-bottom: 1px solid #30333a; }
+  .dictate .term .dim { color: var(--ink-faint); }
+  .dictate .term .dot { display: inline-block; width: 0.5em; height: 0.5em; margin: 0 0.5em 0 0.2em; border-radius: 50%; background: var(--torch); vertical-align: 0.1em; }
+  .dictate .term .box { margin: 12px 0 4px; padding: 5px 10px; border: 1px solid #4a4e58; border-radius: 6px; }
+  .dictate .term .gt { color: var(--ink-faint); margin-right: 0.6em; }
+
+  .dictate .kate { background: #fcfcfc; color: #232629; }
+  .dictate .kate .bar { background: #e3e5e8; color: #31363b; border-bottom: 1px solid #c9cdd1; }
+  .dictate .kate .body { display: grid; grid-template-columns: auto 1fr; padding: 0; }
+  .dictate .kate .gutter { padding: 8px 10px 0 12px; background: #eff0f1; color: #8a8f94; text-align: right; border-right: 1px solid #dadcde; }
+  .dictate .kate .text { padding: 8px 12px 0; min-width: 0; }
+  .dictate .kate .h { color: #1d63a8; font-weight: 600; }
+
+  .dictate .keys {
+    position: absolute; top: 4.5%; left: 5%; display: flex; align-items: flex-start; gap: 5px;
+    color: var(--ink-faint); font: 600 12px/1 system-ui, sans-serif;
+    opacity: 0; transform: translateY(-4px); transition: opacity 0.2s, transform 0.2s;
+  }
+  .dictate .keys.shown { opacity: 1; transform: none; }
+  .dictate .keys span { padding-top: 6px; }
+  .dictate kbd {
+    font: inherit; color: var(--ink); padding: 5px 9px 4px; border-radius: 6px;
+    background: linear-gradient(#2d3037, #23262c); border: 1px solid #3c404a; border-bottom-width: 3px;
+    transition: transform 0.08s, border-color 0.08s, color 0.08s;
+  }
+  .dictate .keys.down kbd { transform: translateY(2px); border-bottom-width: 1px; margin-bottom: 2px; border-color: var(--torch); color: var(--torch-bright); }
+
+  .dictate .pill {
+    position: absolute; left: 50%; bottom: 28px; height: 54px; max-width: calc(100% - 28px);
+    display: flex; align-items: center; gap: 10px; padding-right: 10px; overflow: hidden;
+    border-radius: 27px; background: radial-gradient(86px 54px at 64px 50%, rgba(255, 171, 3, 0.16), transparent), #141211;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); color: rgba(255, 255, 255, 0.95);
+    font: 17px/1 system-ui, sans-serif; white-space: nowrap;
+    opacity: 0; transform: translate(-50%, 14px); transition: opacity 0.25s, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .dictate .pill.in { opacity: 1; transform: translate(-50%, 0); }
+  .dictate .pill > svg { flex: none; height: 100%; width: auto; }
+  .dictate .words { min-width: 0; overflow: hidden; display: flex; justify-content: flex-end; padding: 4px 0; }
+  .dictate .words.over { mask-image: linear-gradient(90deg, transparent, #000 56px); -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px); }
+  .dictate .words .t { color: rgba(255, 255, 255, 0.52); }
+  .dictate .clock { flex: none; font-size: 14px; color: rgba(255, 255, 255, 0.52); font-variant-numeric: tabular-nums; }
+  .dictate .ctl { flex: none; display: flex; gap: 2px; }
+  .dictate .ctl svg { width: 26px; height: 26px; padding: 5px; border-radius: 50%; stroke: rgba(255, 255, 255, 0.8); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .dictate .ctl svg.pressed { background: rgba(233, 180, 76, 0.28); stroke: var(--torch-bright); }
+  .dictate .pill:not(.hearing) .clock, .dictate .pill:not(.hearing) .ctl { visibility: hidden; }
+
+  @container (max-width: 520px) {
+    .dictate .desk { aspect-ratio: 4 / 3.4; }
+    .dictate .win { inset: 15% 4% 27%; }
+    .dictate .bar { height: 22px; font-size: 11px; }
+    .dictate .body { padding: 7px 10px; font-size: 10.5px; }
+    .dictate .term .box { margin-top: 8px; }
+    .dictate .keys { font-size: 10.5px; }
+    .dictate kbd { padding: 4px 7px 3px; }
+    .dictate .pill { bottom: 22px; height: 40px; gap: 6px; font-size: 13px; }
+    .dictate .clock { display: none; }
+    .dictate .ctl svg { width: 22px; height: 22px; }
+  }
 </style>
 </head>
 <body>
@@ -268,6 +358,46 @@
     and deleted. Models another Whisper application already downloaded are taken in without a
     second copy.</li>
   </ul>
+  <figure class="dictate">
+    <div class="stage">
+      <div class="scene" role="img" aria-label="Animation: Meta+H is held in a terminal running Claude Code, the dictation pill shows the words while they are spoken, and when the key comes up the sentence is pasted into the prompt">
+        <div class="desk" aria-hidden="true" data-mode="hold">
+          <div class="win term">
+            <div class="bar">claude<i><b></b></i></div>
+            <div class="body">
+              <p><span class="gt">&gt;</span>fix the flaky clipboard test</p>
+              <p><span class="dot"></span>Done. The test waits for the new owner.</p>
+              <div class="box"><span class="gt">&gt;</span><span class="typed">add a test for the empty clipboard case</span><span class="caret"></span></div>
+              <p class="dim">&nbsp; ? for shortcuts</p>
+            </div>
+          </div>
+          <div class="keys"><kbd>Meta</kbd><span>+</span><kbd>H</kbd></div>
+          <div class="panel"></div>
+        </div>
+        <p class="label" aria-hidden="true">Claude Code in a terminal, holding the key</p>
+      </div>
+      <div class="scene" role="img" aria-label="Animation: a tap on Meta+H in Kate starts a hands-free dictation, the pill shows the words while they are spoken, a click on its check ends it, and the sentence is pasted at the cursor">
+        <div class="desk" aria-hidden="true" data-mode="tap">
+          <div class="win kate">
+            <div class="bar">notes.md - Kate<i><b></b></i></div>
+            <div class="body">
+              <div class="gutter">1<br>2<br>3<br>4<br>5</div>
+              <div class="text">
+                <p class="h"># Saturday</p>
+                <p>&nbsp;</p>
+                <p>- Buy firewood</p>
+                <p>- Call the plumber about the tap</p>
+                <p>- <span class="typed">Book the cabin for the first weekend of March.</span><span class="caret"></span></p>
+              </div>
+            </div>
+          </div>
+          <div class="keys"><kbd>Meta</kbd><span>+</span><kbd>H</kbd></div>
+          <div class="panel"></div>
+        </div>
+        <p class="label" aria-hidden="true">Kate, hands-free</p>
+      </div>
+    </div>
+  </figure>
   <div class="shots wide">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-dictation.png">
@@ -491,6 +621,190 @@ minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIK
   Inspired by <a href="https://github.com/vorssaintapp/vorssaint-utils">Vorssaint</a>.
   Thanks to Ian Ponce for his early feedback. GPL-3.0-or-later.</p>
 </footer>
+
+<script>
+(() => {
+  const figure = document.querySelector(".dictate");
+  if (!figure) return;
+  const stage = figure.querySelector(".stage");
+  const f = (n) => n.toFixed(2);
+  const wave = (t, s) => 0.5 * Math.sin(t * 1.9 + s) + 0.3 * Math.sin(t * 3.7 + s * 1.7) + 0.2 * Math.sin(t * 7.3 + s * 2.3);
+  const ramp = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+  const HEARTH = "m 38.00068,0 c -20.902102,0 -38.000679,17.10028 -38.000679,38.00238 0,20.90209 17.098579,38.00068 38.000679,38.00068 h 87.90061 L 16.404664,185.4963 c -14.399326,14.39933 -14.399326,37.96862 0,52.36794 14.399625,14.39963 37.970035,14.39965 52.369645,0 l 118.20958,-118.20786 117.2513,117.253 c 14.39903,14.399 37.96723,14.39901 52.36625,0 7.19951,-7.19952 10.87289,-16.72009 10.87289,-26.18482 0,-9.46473 -3.67337,-18.98532 -10.87289,-26.18483 L 248.064799,76.00306 h 86.94233 c 20.9021,0 38.00067,-17.09859 38.00067,-38.00068 0,-20.9021 -17.09856,-38.00238 -38.00067,-38.00238 z";
+  // The fire's box is 26 by 40, as in Campfire.qml; the hearth is the mark scaled to its width.
+  const BX = 13, HY = 40 - 26 * 248.664 / 373.008, BY = HY + 26 * 248.664 / 373.008 * 0.153;
+
+  function tongue(t, half, tall, seed, sway) {
+    const tx = BX + half * 0.8 * sway * wave(t * 1.1, seed), ty = BY - tall;
+    const l = BX - half, r = BX + half, belly = BY - half;
+    const lean = half * 0.5 * sway * wave(t * 1.5, seed + 3), spread = half * (0.3 + 0.12 * wave(t * 1.3, seed + 5));
+    return `M${f(tx)} ${f(ty)}C${f(tx + spread + lean)} ${f(ty + tall * 0.42)} ${f(r + lean * 0.4)} ${f(belly - tall * 0.28)} ${f(r)} ${f(belly)}`
+      + `C${f(r)} ${f(BY + half * 0.33)} ${f(l)} ${f(BY + half * 0.33)} ${f(l)} ${f(belly)}`
+      + `C${f(l + lean * 0.4)} ${f(belly - tall * 0.28)} ${f(tx - spread + lean)} ${f(ty + tall * 0.42)} ${f(tx)} ${f(ty)}Z`;
+  }
+
+  function pill(id) {
+    const stops = (a, b, c = b) => `<stop offset="0" stop-color="${a}" stop-opacity="0"/><stop offset="0.22" stop-color="${b}"/><stop offset="1" stop-color="${c}"/>`;
+    return `<svg viewBox="0 0 104 44">
+      <defs>
+        <radialGradient id="${id}g"><stop offset="0" stop-color="#ffab03" stop-opacity="0.55"/><stop offset="0.5" stop-color="#ffab03" stop-opacity="0.1"/><stop offset="1" stop-color="#ffab03" stop-opacity="0"/></radialGradient>
+        <linearGradient id="${id}a" x2="0" y2="1">${stops("#ffab03", "#ffab03")}</linearGradient>
+        <linearGradient id="${id}b" x2="0" y2="1">${stops("#ffab03", "#ffab03", "#fff612")}</linearGradient>
+        <linearGradient id="${id}c" x2="0" y2="1">${stops("#fff612", "#fff612")}</linearGradient>
+        <linearGradient id="${id}m" x2="0" y2="1"><stop offset="0" stop-color="#ffab03"/><stop offset="1" stop-color="#fff612"/></linearGradient>
+      </defs>
+      <g transform="translate(12 8) scale(${f(22 / 24)})">
+        <path fill="#4a423a" d="M 2 36 C 2 32.2 4.8 30.6 8.5 30.6 C 12.2 30.6 15 32.2 15 36 Z"/>
+        <g data-part="body">
+          <path fill="#b07a52" d="M 6 30 C 9 27.4 14 26 17.6 26.4 C 19.2 26.7 19.8 28 19.4 29.5 L 18.9 34.8 L 20.6 35.1 C 21.3 35.3 21.3 36 20.6 36 L 16.8 36 L 17 30.2 C 13.6 30.6 10 32 7 32.6 Z"/>
+          <g data-part="breath">
+            <path fill="#563722" d="M 4 32 C 2.5 27 3.5 20 8 16.5 C 10 15.2 12.5 15 14 16 C 16.5 18 17 23 15.5 28 L 14 29.5 L 13 28.3 L 11.6 30 L 10.4 28.6 L 9 30.4 L 7.6 29 L 6 31 Z"/>
+            <path data-part="hands" fill="#b07a52" d="M 10 17.5 C 13 18 17 20 20.5 21 C 22 21.4 22.6 22.6 21.8 23.6 C 21 24.4 19.6 24 18.8 23.6 C 15.5 22.6 12 21.8 9.5 21 Z"/>
+            <g data-part="head">
+              <path fill="#24160e" d="M 13 12.4 L 19.2 12.2 L 19.4 15.2 L 13 15.4 Z"/>
+              <path fill="#b07a52" d="M 8.5 9 C 8.5 5.5 11 3.8 13.8 3.8 C 16.8 3.8 18.6 6 18.8 8.6 L 20.4 11 C 20.6 11.5 20.2 11.9 19.6 11.9 L 18.9 12.1 L 18.9 12.9 L 14 15.5 C 11 15.5 8.5 12.8 8.5 9 Z"/>
+              <path fill="#563722" d="M 7.5 10.5 C 5.6 9.6 5.8 7.4 7 6.6 C 6.4 4.6 7.8 2.8 9.6 2.8 C 10.4 1.2 12.6 0.6 14.2 1.4 C 15.8 0.8 17.8 1.8 18.4 3.4 C 19.6 4.2 19.8 5.8 19.2 6.8 C 18 6 16.6 5.6 15.2 6 C 13.5 6.4 12.6 7.6 11.8 9 C 11 10.4 10.6 12.6 10.8 14 C 9.2 13.6 7.6 12.4 7.5 10.5 Z"/>
+              <circle cx="16.8" cy="8.6" r="0.7" fill="#24160e"/>
+              <path data-part="jaw" fill="#563722" d="M 18.9 12.9 C 19.6 14.6 19.4 16.6 18.2 17.8 C 17.8 19 16.4 19.8 15.2 19.4 C 14.2 20.2 12.6 19.8 12 18.8 C 10.8 18.6 10.2 17.2 10.6 16 C 10.2 15 10.5 13.8 11.2 13 C 13 13.6 16.2 13.6 18.9 12.9 Z"/>
+            </g>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(37 2)">
+        <circle data-part="glow" cx="${BX}" cy="${f(BY - 7)}" r="30" fill="url(#${id}g)"/>
+        <path data-part="t0" fill="url(#${id}a)" opacity="0.85"/>
+        <path data-part="t1" fill="url(#${id}b)"/>
+        <path data-part="t2" fill="url(#${id}c)"/>
+        <path fill="url(#${id}m)" transform="translate(0 ${f(HY)}) scale(${f(26 / 373.008)})" d="${HEARTH}"/>
+      </g>
+      <g transform="translate(70 22)" fill="#e9b44c">
+        ${[0, 1, 2, 3, 4].map((i) => `<rect data-part="bar" x="${i * 6}" width="3" rx="1.5"/>`).join("")}
+        <path data-part="done" d="M 7 0 l 5 5 l 10 -11" fill="none" stroke="#e9b44c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </svg>
+    <div class="words"><span></span></div>
+    <span class="clock">0:00</span>
+    <span class="ctl"><svg viewBox="0 0 16 16"><path d="M 2.5 8.5 l 3.5 3.5 l 7.5 -8"/></svg><svg viewBox="0 0 16 16"><path d="M 3.5 3.5 l 9 9 M 12.5 3.5 l -9 9"/></svg></span>`;
+  }
+
+  const scenes = [...figure.querySelectorAll(".desk")].map((desk, n) => {
+    const el = document.createElement("div");
+    el.className = "pill";
+    el.innerHTML = pill(`d${n}`);
+    desk.append(el);
+    const typed = desk.querySelector(".typed");
+    const text = typed.textContent;
+    const parts = (name) => [...el.querySelectorAll(`[data-part="${name}"]`)];
+    const s = {
+      desk, el, typed, text, tap: desk.dataset.mode === "tap",
+      words: text.split(" "), keys: desk.querySelector(".keys"), caret: desk.querySelector(".caret"),
+      spoken: el.querySelector(".words span"), box: el.querySelector(".words"),
+      clock: el.querySelector(".clock"), check: el.querySelector(".ctl svg"),
+      body: parts("body")[0], breath: parts("breath")[0], hands: parts("hands")[0], head: parts("head")[0], jaw: parts("jaw")[0],
+      glow: parts("glow")[0], tongues: [0, 1, 2].map((i) => parts(`t${i}`)[0]), bars: parts("bar"), done: parts("done")[0],
+      starts: [], shown: -1,
+    };
+    let at = 1.3;
+    for (const w of s.words) { s.starts.push(at); at += 0.16 + 0.045 * w.length; }
+    s.end = at + 0.5;
+    s.length = s.end + 4.4;
+    return s;
+  });
+
+  function draw(s, t) {
+    const T = { press: 0.45, pill: 0.7, think: s.end, done: s.end + 1, out: s.end + 1.5, paste: s.end + 1.7 };
+    const down = t > T.press && t < (s.tap ? T.press + 0.25 : s.end);
+    s.keys.classList.toggle("shown", t > T.press - 0.25 && t < (s.tap ? T.press + 0.9 : s.end + 0.6));
+    s.keys.classList.toggle("down", down);
+    s.check.classList.toggle("pressed", s.tap && t > s.end - 0.3 && t < s.end + 0.1);
+
+    const hearing = t < s.end, banked = ramp(t, T.think, T.think + 0.5);
+    let voice = 0;
+    s.starts.forEach((a, i) => {
+      const d = 0.16 + 0.045 * s.words[i].length;
+      if (t > a && t < a + d) voice = Math.max(voice, Math.sin(Math.PI * (t - a) / d));
+    });
+    const heat = hearing ? 0.18 + 0.72 * voice * (0.85 + 0.15 * Math.sin(t * 13)) : 0;
+    const jaw = voice * (0.5 + 0.5 * Math.abs(Math.sin(t * 11)));
+    const flicker = 1 + 0.04 * wave(t * 2.3, 1), breath = Math.sin(t * 1.7);
+
+    s.el.classList.toggle("in", t > T.pill && t < T.out);
+    s.el.classList.toggle("hearing", hearing);
+    s.body.setAttribute("transform", `rotate(${f(5 - 11 * banked)} 7 32)`);
+    s.breath.setAttribute("transform", `translate(0 ${f(-0.35 * breath)})`);
+    s.hands.setAttribute("transform", `rotate(${f(-6 * jaw)} 10.5 19)`);
+    s.head.setAttribute("transform", `translate(0 ${f(-0.25 * breath)}) rotate(${f(-5 * jaw + 1.2 * breath)} 12 15)`);
+    s.jaw.setAttribute("transform", `rotate(${f(40 * Math.min(1, jaw * 2))} 12.2 13)`);
+
+    const breadth = 26 * (0.17 + 0.08 * heat) * (1 - 0.3 * banked);
+    const reach = BY * (0.42 + 0.5 * heat) * flicker * (1 - 0.5 * banked), sway = 0.35 + 0.75 * heat;
+    s.glow.setAttribute("opacity", f((0.45 + 0.55 * heat) * flicker * (1 - 0.45 * banked)));
+    s.tongues[0].setAttribute("d", tongue(t, breadth, reach, 0, sway));
+    s.tongues[1].setAttribute("d", tongue(t, breadth * 0.74, reach * 0.78 * (1 + 0.06 * wave(t * 1.7, 4)), 4, sway));
+    s.tongues[2].setAttribute("d", tongue(t, breadth * (0.4 + 0.12 * heat), reach * (0.4 + 0.18 * heat) * (1 + 0.08 * wave(t * 2.3, 11)), 9, sway));
+    s.tongues[2].setAttribute("opacity", f(0.55 + 0.45 * heat));
+
+    s.bars.forEach((bar, i) => {
+      const shape = [0.55, 0.85, 1, 0.75, 0.5][i];
+      const level = Math.min(1, heat * shape * (0.78 + 0.22 * Math.sin(t * (6.1 + i * 1.3) + i * 2.1)));
+      const shimmer = 0.5 + 0.5 * Math.sin(t * 4.2 - i * 0.9);
+      const amount = level * (1 - banked) + 0.35 * shimmer * banked;
+      const h = 4 + 16 * amount;
+      bar.setAttribute("y", f(-h / 2));
+      bar.setAttribute("height", f(h));
+      bar.setAttribute("opacity", t < T.done ? f(0.45 + 0.55 * Math.max(amount, banked * shimmer)) : 0);
+    });
+    s.done.setAttribute("opacity", t >= T.done ? 1 : 0);
+
+    const shown = s.starts.filter((a) => t > a + 0.1).length;
+    const settled = hearing ? Math.max(0, shown - 2) : shown;
+    const key = shown * 100 + settled;
+    if (key !== s.shown) {
+      s.shown = key;
+      const sure = s.words.slice(0, settled).join(" "), maybe = s.words.slice(settled, shown).join(" ");
+      s.spoken.innerHTML = "";
+      s.spoken.append(sure + (sure && maybe ? " " : ""));
+      if (maybe) s.spoken.append(Object.assign(document.createElement("span"), { className: "t", textContent: maybe }));
+      s.box.classList.toggle("over", s.spoken.offsetWidth > s.box.clientWidth + 1);
+    }
+    s.clock.textContent = `0:0${Math.max(0, Math.floor(t - T.pill))}`;
+
+    const pasted = t >= T.paste;
+    if (s.typed.textContent !== (pasted ? s.text : "")) s.typed.textContent = pasted ? s.text : "";
+    s.typed.classList.toggle("fresh", pasted && t < T.paste + 0.15);
+    s.caret.classList.toggle("off", t % 1.06 > 0.53 && !(pasted && t < T.paste + 0.6));
+  }
+
+  function still() {
+    stage.classList.remove("moving");
+    for (const s of scenes) { draw(s, s.length); s.caret.classList.remove("off"); s.typed.classList.remove("fresh"); }
+  }
+
+  const cycle = scenes.reduce((n, s) => n + s.length, 0);
+  let clock = 0, last = null, raf = 0, seen = false, current = -1;
+  function frame(now) {
+    if (last !== null) clock += Math.min(0.1, (now - last) / 1000);
+    last = now;
+    let t = clock % cycle, i = 0;
+    while (t >= scenes[i].length) t -= scenes[i++].length;
+    if (i !== current) { current = i; scenes.forEach((s, n) => s.desk.parentElement.classList.toggle("on", n === i)); }
+    draw(scenes[i], t);
+    figure.dataset.clock = clock.toFixed(2);
+    raf = requestAnimationFrame(frame);
+  }
+
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  function sync() {
+    const go = seen && !document.hidden && !reduce.matches;
+    if (go && !raf) { stage.classList.add("moving"); last = null; raf = requestAnimationFrame(frame); }
+    if (!go && raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+  reduce.addEventListener("change", () => { if (reduce.matches) { sync(); still(); } else { current = -1; sync(); } });
+  document.addEventListener("visibilitychange", sync);
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; sync(); }).observe(figure);
+  still();
+})();
+</script>
 
 </body>
 </html>
