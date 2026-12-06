@@ -796,8 +796,8 @@ struct On {
     taking: Option<Taking>,
     engine: Option<(Choice, Engine)>,
     delivery: Delivery,
-    /// Where the person was typing when the dictation started, so the text lands there.
-    target: Option<WindowRef>,
+    /// The screen of the window that had focus when the dictation started, where the pill shows.
+    output: String,
     /// Finding the main card wakes every graphics driver, so it is asked once.
     main_device: Option<Device>,
     shown_until: Option<Instant>,
@@ -811,7 +811,7 @@ impl On {
             taking: None,
             engine: None,
             delivery: Delivery::default(),
-            target: None,
+            output: String::new(),
             main_device: None,
             shown_until: None,
         }
@@ -843,7 +843,7 @@ impl On {
                         level: progress.level,
                         silent: progress.silent,
                         elapsed: now.duration_since(taking.started),
-                        output: output_of(self.target.as_ref()),
+                        output: self.output.clone(),
                         ..Snapshot::default()
                     },
                     on_change,
@@ -939,8 +939,8 @@ impl On {
             Err(err) => return self.failed(&err, on_change),
         };
         // Known before the pill shows: it picks its screen once, as it appears.
-        self.target = self.delivery.active_window();
-        let output = output_of(self.target.as_ref());
+        self.output = output_of(self.delivery.active_window().as_ref());
+        let output = self.output.clone();
         publish(
             Snapshot { phase: Phase::Loading, output: output.clone(), ..Snapshot::default() },
             on_change,
@@ -976,7 +976,6 @@ impl On {
     }
 
     fn finish(&mut self, events: &Receiver<Event>, on_change: &dyn Fn()) {
-        let target = self.target.take();
         let Some(taking) = self.taking.take() else {
             self.trigger.done();
             return;
@@ -998,7 +997,7 @@ impl On {
                 publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change)
             }
             Ok(text) => match {
-                let delivered = self.delivery.deliver(&text, target.as_ref());
+                let delivered = self.delivery.deliver(&text);
                 tracing::info!(?delivered, "dictation delivered");
                 delivered
             } {
@@ -1013,7 +1012,6 @@ impl On {
     }
 
     fn cancel(&mut self, on_change: &dyn Fn()) {
-        self.target = None;
         if let Some(taking) = self.taking.take() {
             // The join waits out a live pass, seconds on a slow device; the pill goes at once.
             publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change);

@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use synthetic_input::{Key, SyntheticInput};
 
-/// Lets the compositor hand the new selection and the focus to the window before the paste.
+/// Lets the compositor hand the new selection to the window before the paste.
 const BEFORE_PASTE: Duration = Duration::from_millis(80);
 /// The window reads the selection after the chord arrives, so it must still be ours until then.
 const BEFORE_RESTORE: Duration = Duration::from_millis(500);
@@ -25,7 +25,7 @@ const HELD: [Key; 7] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Delivered {
     Pasted,
-    /// On the clipboard, but the paste chord could not be sent or the window is gone.
+    /// On the clipboard, but the paste chord could not be sent.
     Copied,
     /// No clipboard to put it on.
     Lost,
@@ -87,7 +87,7 @@ impl Delivery {
         }
     }
 
-    /// The window to paste into once the dictation ends.
+    /// The window with focus as the dictation starts, which picks the pill's screen.
     pub fn active_window(&mut self) -> Option<WindowRef> {
         self.prepare();
         let kwin = self.kwin.as_ref()?;
@@ -98,24 +98,10 @@ impl Delivery {
             .flatten()
     }
 
-    /// An unreachable KWin counts as a lost window: pasting blind could land anywhere.
-    fn refocus(&self, target: &WindowRef) -> bool {
-        let Some(kwin) = &self.kwin else {
-            return false;
-        };
-        match kwin.runtime.block_on(windows::activate(&kwin.connection, target)) {
-            Ok(found) => found,
-            Err(err) => {
-                tracing::warn!(%err, "KWin could not refocus the dictation's window");
-                false
-            }
-        }
-    }
-
-    /// Pastes into the target, or into whatever has focus when there is none, and puts back
-    /// the text the clipboard held before. Anything else it held is not put back; the history
-    /// still has it.
-    pub fn deliver(&mut self, text: &str, target: Option<&WindowRef>) -> Delivered {
+    /// Pastes into whatever has focus when the dictation ends, where the person is looking by
+    /// then, and puts back the text the clipboard held before. Anything else it held is not put
+    /// back; the history still has it.
+    pub fn deliver(&mut self, text: &str) -> Delivered {
         self.prepare();
         let Some(watcher) = &self.watcher else {
             return Delivered::Lost;
@@ -127,9 +113,6 @@ impl Delivery {
         let Some(input) = &self.input else {
             return Delivered::Copied;
         };
-        if target.is_some_and(|target| !self.refocus(target)) {
-            return Delivered::Copied;
-        }
         std::thread::sleep(BEFORE_PASTE);
         // Shift+Insert pastes the clipboard in terminals as well, where Ctrl+V does not.
         if let Err(err) =

@@ -73,22 +73,6 @@ pub async fn active_window(
     Ok((!id.is_empty()).then_some(WindowRef { id, output }))
 }
 
-/// Gives the window focus again. False when it has closed since.
-pub async fn activate(
-    connection: &zbus::Connection,
-    window: &WindowRef,
-) -> Result<bool, WindowError> {
-    let body = format!(
-        "const id = {};\n\
-         const w = workspace.windowList().find(each => String(each.internalId) === id);\n\
-         if (w) {{ workspace.activeWindow = w; }}\n\
-         report(w ? id : \"\", \"\");",
-        js_string(&window.id)
-    );
-    let (id, _) = ask(connection, &body).await?;
-    Ok(!id.is_empty())
-}
-
 /// Runs a script whose body calls `report(id, output)` once, and returns what it reported.
 async fn ask(connection: &zbus::Connection, body: &str) -> Result<(String, String), WindowError> {
     static ASKED: AtomicU64 = AtomicU64::new(0);
