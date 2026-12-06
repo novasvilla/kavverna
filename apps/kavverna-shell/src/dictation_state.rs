@@ -22,8 +22,10 @@ const TICK: Duration = Duration::from_millis(100);
 const TAP: Duration = Duration::from_millis(350);
 const NO_AUDIO: Duration = Duration::from_secs(2);
 /// A drain error ends the session's progress altogether. A live pass says it is starting and may
-/// then hold progress back for as long as the device needs, so this applies only outside one.
+/// then hold progress back for as long as the device needs, up to `HUNG_PASS`.
 const NO_PROGRESS: Duration = Duration::from_secs(5);
+/// Longer than any live pass on the slowest device, so only a hung one.
+const HUNG_PASS: Duration = Duration::from_secs(60);
 const SLOW_DEVICE: &str = "Slow: graphics card not found";
 const SHOWN: Duration = Duration::from_millis(700);
 const SHOWN_MUTED: Duration = Duration::from_millis(1500);
@@ -800,7 +802,7 @@ struct Taking {
 }
 
 fn stalled(since_audio: Duration, since_progress: Duration, decoding: bool) -> bool {
-    since_audio > NO_AUDIO || (!decoding && since_progress >= NO_PROGRESS)
+    since_audio > NO_AUDIO || since_progress >= if decoding { HUNG_PASS } else { NO_PROGRESS }
 }
 
 struct On {
@@ -875,7 +877,7 @@ impl On {
                     self.finish(events, on_change);
                 }
             }
-            Event::Command(Command::Cancel, _) => self.cancel(on_change),
+            Event::Command(Command::Cancel, _) => self.cancel(Phase::Idle, events, on_change),
             Event::Command(Command::Finish, _) => {
                 if self.taking.is_some() && self.trigger.finish_now() == Action::Finish {
                     self.finish(events, on_change);
@@ -905,7 +907,7 @@ impl On {
             stalled(taking.since_audio, now.duration_since(taking.progressed), taking.decoding)
         }) {
             tracing::error!("the dictation stopped hearing the microphone");
-            self.cancel(on_change);
+            self.cancel(Phase::Failed, events, on_change);
             self.show(Phase::Failed, SHOWN_LONGER, on_change);
         }
         if self.shown_until.is_some_and(|until| now >= until) {
@@ -970,15 +972,23 @@ impl On {
         publish(Snapshot { phase: Phase::Loading, ..starting.clone() }, on_change);
         publish(Snapshot { phase: Phase::Listening, ..starting }, on_change);
         let language = choice.language.clone();
-        let recognizer = match self.engine_for(choice).take() {
+        let engine = self.engine_for(choice);
+        let recognizer = match engine.take() {
             Ok(recognizer) => recognizer,
             Err(err) => return self.failed(&err, on_change),
         };
+        let pace = engine.pace();
+        // Without the discrete card a live pass takes seconds, and one in flight at release
+        // doubles the wait for the text.
+        if surveyed().card_missing() {
+            pace.set_slow();
+        }
         let config = Config {
             language,
             vocabulary: settings::read(vocabulary_in),
             live_every: LIVE_EVERY,
             live_window: LIVE_WINDOW,
+            pace,
         };
         let events = self.events.clone();
         let dictation = Dictation::start(config, Box::new(microphone), recognizer, move |p| {
@@ -1034,12 +1044,16 @@ impl On {
         self.trigger.done();
     }
 
-    fn cancel(&mut self, on_change: &dyn Fn()) {
+    /// `phase` is what the pill shows from now on, so a stall goes straight to Failed rather
+    /// than leaving and coming back.
+    fn cancel(&mut self, phase: Phase, events: &Receiver<Event>, on_change: &dyn Fn()) {
         if let Some(taking) = self.taking.take() {
             // The join waits out a live pass, seconds on a slow device; the pill goes at once.
-            publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change);
+            publish(Snapshot { phase, ..Snapshot::default() }, on_change);
             let recognizer = taking.dictation.cancel();
             self.give_back(recognizer);
+            // A press made during the join would start a take with no pill having asked for it.
+            drop_keys(events, &self.events);
         }
         self.trigger.abandon();
     }
@@ -1244,6 +1258,65 @@ mod tests {
     fn a_live_pass_longer_than_no_progress_is_not_a_stall() {
         assert!(!stalled(Duration::from_millis(50), NO_PROGRESS * 3, true));
         assert!(stalled(NO_AUDIO * 2, NO_PROGRESS * 3, true));
+    }
+
+    #[test]
+    fn a_live_pass_that_never_ends_is_a_stall() {
+        assert!(stalled(Duration::from_millis(50), HUNG_PASS, true));
+    }
+
+    struct Quiet;
+
+    impl dictation::AudioSource for Quiet {
+        fn drain(&mut self, _: &mut Vec<f32>) -> Result<(), DictationError> {
+            Ok(())
+        }
+
+        fn level(&self) -> f32 {
+            0.0
+        }
+    }
+
+    struct Unheard;
+
+    impl Recognizer for Unheard {
+        fn transcribe(
+            &mut self,
+            _: &[f32],
+            _: &str,
+        ) -> Result<Vec<dictation::Segment>, DictationError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn keys_pressed_while_cancel_joins_do_not_start_a_late_take() {
+        let (events_out, events) = channel();
+        let mut on = On::new(events_out.clone());
+        let config = Config {
+            language: "es".into(),
+            vocabulary: Default::default(),
+            live_every: Duration::from_secs(3600),
+            live_window: LIVE_WINDOW,
+            pace: Default::default(),
+        };
+        let dictation = Dictation::start(config, Box::new(Quiet), Box::new(Unheard), |_| {});
+        let now = Instant::now();
+        on.taking = Some(Taking {
+            dictation,
+            started: now,
+            progressed: now,
+            since_audio: Duration::ZERO,
+            decoding: false,
+            hush: Hush::new(Duration::ZERO, now),
+        });
+        for command in [Command::KeyPressed, Command::KeyReleased] {
+            events_out.send(Event::Command(command, now)).unwrap();
+        }
+        on.cancel(Phase::Idle, &events, &|| {});
+        let left: Vec<Event> = events.try_iter().collect();
+        assert_eq!(left.len(), 1);
+        assert!(matches!(left[0], Event::Command(Command::KeyReleased, _)));
     }
 
     fn blank() -> Preferences {

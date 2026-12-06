@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::{DictationError, Recognizer};
+use crate::{DictationError, Pace, Recognizer};
 
 type Loader = Box<dyn Fn() -> Result<Box<dyn Recognizer>, DictationError> + Send>;
 
@@ -12,6 +12,8 @@ pub struct Engine {
     held: Option<(Box<dyn Recognizer>, Instant)>,
     /// A second model loaded while the first is out would hold two on the card.
     lent: bool,
+    /// Belongs to the recognizer held or lent, and starts afresh with every load.
+    pace: Pace,
 }
 
 impl Engine {
@@ -21,7 +23,7 @@ impl Engine {
         loader: impl Fn() -> Result<Box<dyn Recognizer>, DictationError> + Send + 'static,
         idle: Duration,
     ) -> Engine {
-        Engine { loader: Box::new(loader), idle, held: None, lent: false }
+        Engine { loader: Box::new(loader), idle, held: None, lent: false, pace: Pace::default() }
     }
 
     /// `Busy` while the recognizer taken last has not been given back.
@@ -31,7 +33,11 @@ impl Engine {
         }
         let recognizer = match self.held.take() {
             Some((recognizer, _)) => recognizer,
-            None => (self.loader)()?,
+            None => {
+                let recognizer = (self.loader)()?;
+                self.pace = Pace::default();
+                recognizer
+            }
         };
         self.lent = true;
         Ok(recognizer)
@@ -42,6 +48,10 @@ impl Engine {
     pub fn give_back(&mut self, recognizer: Option<Box<dyn Recognizer>>, now: Instant) {
         self.lent = false;
         self.held = recognizer.map(|recognizer| (recognizer, now));
+    }
+
+    pub fn pace(&self) -> Pace {
+        self.pace.clone()
     }
 
     pub fn unload_if_idle(&mut self, now: Instant) -> bool {
@@ -101,6 +111,21 @@ mod tests {
         assert!(engine.unload_if_idle(returned + Engine::IDLE));
         engine.take().unwrap();
         assert_eq!(loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_slow_pace_lasts_until_the_recognizer_is_loaded_again() {
+        let (mut engine, _) = counting();
+        let returned = Instant::now();
+        let recognizer = engine.take().unwrap();
+        engine.pace().set_slow();
+        engine.give_back(Some(recognizer), returned);
+        let recognizer = engine.take().unwrap();
+        assert!(engine.pace().slow());
+        engine.give_back(Some(recognizer), returned);
+        assert!(engine.unload_if_idle(returned + Engine::IDLE));
+        engine.take().unwrap();
+        assert!(!engine.pace().slow());
     }
 
     #[test]

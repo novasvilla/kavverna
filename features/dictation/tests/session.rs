@@ -1,5 +1,5 @@
 use dictation::{
-    AudioSource, Config, Dictation, DictationError, Engine, Progress, Recognizer, Segment,
+    AudioSource, Config, Dictation, DictationError, Engine, Pace, Progress, Recognizer, Segment,
     Vocabulary,
 };
 use std::collections::VecDeque;
@@ -87,6 +87,7 @@ fn config(live_every: Duration) -> Config {
         vocabulary: Vocabulary::default(),
         live_every,
         live_window: Duration::from_secs(25),
+        pace: Pace::default(),
     }
 }
 
@@ -470,21 +471,59 @@ impl Recognizer for Sluggish {
     }
 }
 
-#[test]
-fn a_slow_live_pass_turns_live_passes_off() {
-    let calls = Calls::default();
-    let (dictation, progress) =
-        start(config(Duration::ZERO), Box::new(Steady), Box::new(Sluggish(calls.clone())));
-
-    wait_for(&progress, |p| p.decoding);
-    let after = wait_for(&progress, |p| !p.decoding);
-    assert!(after.since_audio < Duration::from_millis(250), "{:?}", after.since_audio);
-    for _ in 0..10 {
+/// Counts the live passes a dictation runs before it is cancelled, after enough progress that a
+/// further pass would have started.
+fn live_passes(pace: &Pace, calls: &Calls) -> usize {
+    let config = Config { pace: pace.clone(), ..config(Duration::ZERO) };
+    let (dictation, progress) = start(config, Box::new(Steady), Box::new(Sluggish(calls.clone())));
+    let mut passes = 0;
+    for _ in 0..40 {
         let p = progress.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert!(!p.decoding, "a second live pass started");
+        passes += usize::from(p.decoding);
+        if !p.decoding {
+            assert!(p.since_audio < Duration::from_millis(250), "{:?}", p.since_audio);
+        }
     }
     dictation.cancel();
-    assert_eq!(calls.lengths().len(), 1);
+    passes
+}
+
+#[test]
+fn a_slow_live_pass_turns_live_passes_off() {
+    let (pace, calls) = (Pace::default(), Calls::default());
+    // The first pass after a load sets the device up, so only the second is held against it.
+    assert_eq!(live_passes(&pace, &calls), 2);
+    assert!(pace.slow());
+    assert_eq!(live_passes(&pace, &calls), 0, "the next take measured the device again");
+    assert_eq!(calls.lengths().len(), 2);
+}
+
+/// Fails its first call, as whisper's `failed to encode` on the integrated card did.
+struct FailsOnce(Calls);
+
+impl Recognizer for FailsOnce {
+    fn transcribe(&mut self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, DictationError> {
+        let mut calls = self.0.0.lock().unwrap();
+        calls.push((audio.len(), prompt.to_owned()));
+        if calls.len() == 1 {
+            return Err(DictationError::Recognizer("failed to encode".into()));
+        }
+        Ok(vec![segment(" todo oído", 0, 1000)])
+    }
+}
+
+#[test]
+fn a_failed_live_pass_still_yields_the_final_text() {
+    let calls = Calls::default();
+    let (dictation, progress) =
+        start(config(Duration::ZERO), Box::new(Steady), Box::new(FailsOnce(calls.clone())));
+    wait_for(&progress, |p| p.decoding);
+    for _ in 0..10 {
+        let p = progress.recv_timeout(Duration::from_secs(30)).expect("the worker went quiet");
+        assert!(!p.decoding, "live passes went on after a failure");
+    }
+    assert_eq!(dictation.finish().0.unwrap(), "todo oído");
+    assert_eq!(calls.lengths().len(), 2);
 }
 
 #[test]

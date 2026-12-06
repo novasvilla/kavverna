@@ -26,6 +26,34 @@ pub struct Config {
     pub live_every: Duration,
     /// The most unsettled audio one live pass decodes, so a pass does not grow with the dictation.
     pub live_window: Duration,
+    pub pace: Pace,
+}
+
+/// What a loaded recognizer has shown of its device, kept across the takes it serves so a slow
+/// one is measured once rather than at the start of every take.
+#[derive(Clone, Default, Debug)]
+pub struct Pace(Arc<PaceState>);
+
+#[derive(Default, Debug)]
+struct PaceState {
+    slow: AtomicBool,
+    warm: AtomicBool,
+}
+
+impl Pace {
+    pub fn slow(&self) -> bool {
+        self.0.slow.load(Ordering::Relaxed)
+    }
+
+    pub fn set_slow(&self) {
+        self.0.slow.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a pass had run before this one. The first after a load sets the device up and is
+    /// slow even on a fast card, so it says nothing about the card.
+    fn warm_up(&self) -> bool {
+        self.0.warm.swap(true, Ordering::Relaxed)
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -50,6 +78,7 @@ pub struct Dictation {
     abort: Arc<AtomicBool>,
     language: String,
     vocabulary: Vocabulary,
+    pace: Pace,
 }
 
 /// The recognizer comes back even when recording failed, so the model stays loaded.
@@ -81,7 +110,8 @@ impl Dictation {
             last_heard: Instant::now(),
             decoded: 0,
             last_pass: Instant::now(),
-            live_off: false,
+            live_off: config.pace.slow(),
+            pace: config.pace.clone(),
             settled_sample: 0,
             settled: String::new(),
             tentative: String::new(),
@@ -95,6 +125,7 @@ impl Dictation {
             abort,
             language: config.language,
             vocabulary: config.vocabulary,
+            pace: config.pace,
         }
     }
 
@@ -111,6 +142,7 @@ impl Dictation {
             if !worth_decoding(&audio) {
                 return Ok(String::new());
             }
+            self.pace.warm_up();
             let text = joined(&recognizer.transcribe(&audio, &prompt)?);
             Ok(shaped(&text, language, vocabulary))
         });
@@ -168,6 +200,7 @@ struct Live {
     decoded: usize,
     last_pass: Instant,
     live_off: bool,
+    pace: Pace,
     settled_sample: usize,
     settled: String,
     tentative: String,
@@ -238,10 +271,22 @@ impl Live {
             return Ok(());
         }
         on_progress(Progress { decoding: true, ..self.progress() });
+        let warm = self.pace.warm_up();
         let began = Instant::now();
-        let current = self.recognizer.transcribe(window, &self.prompt)?;
-        if began.elapsed() > SLOW_PASS {
+        // Live words are a preview: a failed pass turns them off and leaves the take to the final
+        // pass, which decodes everything and is the one allowed to fail it.
+        let current = match self.recognizer.transcribe(window, &self.prompt) {
+            Ok(current) => current,
+            Err(DictationError::Aborted) => return Err(DictationError::Aborted),
+            Err(err) => {
+                tracing::warn!(%err, "live pass failed, live words off");
+                self.live_off = true;
+                return Ok(());
+            }
+        };
+        if warm && began.elapsed() > SLOW_PASS {
             tracing::warn!(took = ?began.elapsed(), "live pass too slow, live words off");
+            self.pace.set_slow();
             self.live_off = true;
         }
         let previous = match &self.latest {

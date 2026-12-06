@@ -4,7 +4,7 @@
 //!     [--vad <path>] [--language <code>] [--wav <path>]
 
 use dictation::{
-    AudioSource, Config, Device, Dictation, Microphone, Progress, Vocabulary, WavSource,
+    AudioSource, Config, Device, Dictation, Microphone, Pace, Progress, Vocabulary, WavSource,
     WhisperRecognizer, cards, main_device,
 };
 use std::io::Write;
@@ -116,6 +116,7 @@ fn dictate(arguments: &Arguments) -> Result<(), String> {
         vocabulary: vocabulary(),
         live_every: Duration::from_millis(500),
         live_window: Duration::from_secs(25),
+        pace: Pace::default(),
     };
     let width = terminal_width();
     let recording = Instant::now();

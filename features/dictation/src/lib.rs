@@ -18,7 +18,7 @@ pub use models::{
     Placer, VAD, VAD_SOURCE, download, elsewhere, elsewhere_in, recommend, share,
 };
 pub use recognizer::Recognizer;
-pub use session::{Config, Dictation, Progress};
+pub use session::{Config, Dictation, Pace, Progress};
 pub use source::{AudioSource, WavSource};
 pub use vocabulary::Vocabulary;
 pub use whisper::{
