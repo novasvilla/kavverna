@@ -75,8 +75,7 @@ Item {
     }
     readonly property bool dim: capsule.refused || (capsule.silent && capsule.hearing)
     readonly property real wantedHeat: capsule.dim ? 0.12
-        : capsule.stage === capsule.thinking ? 0.8
-        : capsule.delivered ? 0.55
+        : capsule.stage === capsule.thinking || capsule.delivered ? 0.1
         : Math.max(0.15, capsule.loudness)
 
     /// Seconds on the one clock that moves the flame, its light and the meter.
@@ -98,7 +97,9 @@ Item {
         running: capsule.motion && capsule.reveal > 0
         onTriggered: {
             capsule.time += interval / 1000
-            capsule.heat += (capsule.wantedHeat - capsule.heat) * 0.22
+            // Quick to catch a voice and slow to let it go, so syllables do not make it pump.
+            const rising = capsule.wantedHeat > capsule.heat
+            capsule.heat += (capsule.wantedHeat - capsule.heat) * (rising ? 0.14 : 0.06)
         }
     }
 
@@ -257,6 +258,7 @@ Item {
             flicker: capsule.flicker
             dim: capsule.dim
             sparking: capsule.motion && capsule.stage === capsule.listening && !capsule.dim
+            banked: capsule.stage === capsule.thinking || capsule.delivered
         }
 
         Item {

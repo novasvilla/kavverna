@@ -18,6 +18,12 @@ Item {
     property real flicker: 1
     property bool dim: false
     property bool sparking: false
+    /// While the words are worked out the flame burns down to the embers on the hearth.
+    property bool banked: false
+    property real embers: fire.banked ? 1 : 0
+    Behavior on embers {
+        NumberAnimation { duration: fire.theme.motionCalm * 2; easing.type: Easing.InOutSine }
+    }
     // Embers already in the air fade out with the rest rather than vanishing mid-flight.
     property real sparks: fire.sparking ? 1 : 0
     Behavior on sparks {
@@ -38,8 +44,12 @@ Item {
     readonly property real baseX: fire.width / 2
     // Halfway down the mark's top bar, which hides the round foot of every tongue.
     readonly property real baseY: fire.hearthY + fire.hearthHeight * 0.153
-    readonly property real breadth: fire.width * (0.20 + 0.04 * fire.heat)
-    readonly property real reach: fire.baseY * (0.62 + 0.33 * fire.heat) * fire.flicker
+    readonly property real breadth: fire.width * (0.17 + 0.08 * fire.heat) * (1 - 0.3 * fire.embers)
+    // Low and calm in silence, so a raised voice has room to lift it.
+    readonly property real reach: fire.baseY * (0.42 + 0.5 * fire.heat) * fire.flicker
+                                  * (1 - 0.5 * fire.embers)
+    // Amplitudes rather than the clock follow the voice, so a change in level never jumps a phase.
+    readonly property real sway: 0.35 + 0.75 * fire.heat
 
     // Repeatable noise from 0 to 1, so an ember's flight is drawn again the same at the same time.
     function noise(n) {
@@ -61,7 +71,7 @@ Item {
         y: fire.baseY - glow.size * 0.62
         width: glow.size
         height: glow.size
-        opacity: (0.45 + 0.55 * fire.heat) * fire.flicker
+        opacity: (0.45 + 0.55 * fire.heat) * fire.flicker * (1 - 0.45 * fire.embers)
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {
@@ -98,14 +108,15 @@ Item {
         property color baseColour
 
         readonly property real t: fire.time
-        readonly property real tipX: fire.baseX + tongue.half * 0.8 * fire.wave(tongue.t * 1.1, tongue.seed)
+        readonly property real tipX: fire.baseX
+            + tongue.half * 0.8 * fire.sway * fire.wave(tongue.t * 1.1, tongue.seed)
         readonly property real tipY: fire.baseY - tongue.tall
         readonly property real leftEdge: fire.baseX - tongue.half
         readonly property real rightEdge: fire.baseX + tongue.half
         readonly property real belly: fire.baseY - tongue.half
         // Both sides lean together and stay apart by a spread that never reaches zero: two
         // licks moving on their own crossed near the tip and pinched it off into a loose wisp.
-        readonly property real lean: tongue.half * 0.5 * fire.wave(tongue.t * 1.5, tongue.seed + 3)
+        readonly property real lean: tongue.half * 0.5 * fire.sway * fire.wave(tongue.t * 1.5, tongue.seed + 3)
         readonly property real spread: tongue.half * (0.3 + 0.12 * fire.wave(tongue.t * 1.3, tongue.seed + 5))
 
         anchors.fill: parent
@@ -170,15 +181,18 @@ Item {
     }
 
     Tongue {
-        half: fire.breadth * 0.45
-        tall: fire.reach * 0.48 * (1 + 0.08 * fire.wave(fire.time * 2.3, 11))
+        half: fire.breadth * (0.4 + 0.12 * fire.heat)
+        tall: fire.reach * (0.4 + 0.18 * fire.heat) * (1 + 0.08 * fire.wave(fire.time * 2.3, 11))
         seed: 9
         tipColour: fire.theme.fireCore
         baseColour: fire.theme.fireCore
+        opacity: 0.55 + 0.45 * fire.heat
     }
 
+    readonly property int emberSlots: 16
+
     Repeater {
-        model: fire.sparks > 0 ? 7 : 0
+        model: fire.sparks > 0 ? fire.emberSlots : 0
 
         Rectangle {
             id: ember
@@ -186,19 +200,27 @@ Item {
             required property int index
 
             readonly property real life: 0.9 + 0.12 * (ember.index % 3)
-            readonly property real age: (fire.time + ember.index * ember.life / 7) / ember.life
-            readonly property real cycle: Math.floor(ember.age) * 7 + ember.index
+            readonly property real age: (fire.time + ember.index * ember.life / fire.emberSlots)
+                                        / ember.life
+            readonly property real cycle: Math.floor(ember.age) * fire.emberSlots + ember.index
             readonly property real u: ember.age - Math.floor(ember.age)
-            // Nothing here follows the voice: an ember in flight would blink or bob with it.
-            readonly property bool lit: fire.noise(ember.cycle + 0.5) < 0.7
+            // Read from the voice once, as the ember leaves: one in flight would blink or bob
+            // with it.
+            property real bornHeat: 0
+            onCycleChanged: ember.bornHeat = fire.heat
+            Component.onCompleted: ember.bornHeat = fire.heat
+            // A few in silence, every slot alight with a raised voice.
+            readonly property bool lit: fire.noise(ember.cycle + 0.5) < 0.15 + 0.85 * ember.bornHeat
             readonly property real fromX: fire.baseX + (fire.noise(ember.cycle + 1.5) - 0.5) * fire.width * 0.3
-            // Where the tips reach at a middling heat.
-            readonly property real fromY: fire.baseY * (0.2 + 0.15 * fire.noise(ember.cycle + 2.5))
+            // From where the tips reached when it left.
+            readonly property real fromY: fire.baseY * (0.42 - 0.22 * ember.bornHeat
+                                                        + 0.12 * fire.noise(ember.cycle + 2.5))
             readonly property real drift: (fire.noise(ember.cycle + 3.5) - 0.5) * 18
-            // Hops up for the first quarter of its life, an eighth of its fall, so it stays inside
-            // the pill, then falls past where it left.
+            // Hops up early in its life, higher for a louder voice but always inside the pill,
+            // then falls past where it left.
             readonly property real fall: 12 + 12 * fire.noise(ember.cycle + 4.5)
-            readonly property real lift: 2 * ember.fall * ember.u * (ember.u - 0.5)
+            readonly property real thrown: 1 + 0.4 * ember.bornHeat
+            readonly property real lift: 2 * ember.fall * ember.u * (ember.u - 0.5 * ember.thrown)
 
             width: fire.noise(ember.cycle + 5.5) < 0.5 ? 2 : 3
             height: ember.width
