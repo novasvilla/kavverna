@@ -19,6 +19,11 @@ Item {
     property bool dim: false
     /// Embers pop from the flame only while it is fed by a voice.
     property bool sparking: false
+    // Embers already in the air fade out with the rest rather than vanishing mid-flight.
+    property real sparks: fire.sparking ? 1 : 0
+    Behavior on sparks {
+        NumberAnimation { duration: fire.theme.motionCalm }
+    }
 
     implicitWidth: 26
     implicitHeight: 40
@@ -174,7 +179,7 @@ Item {
     }
 
     Repeater {
-        model: fire.sparking ? 7 : 0
+        model: fire.sparks > 0 ? 7 : 0
 
         Rectangle {
             id: ember
@@ -185,10 +190,10 @@ Item {
             readonly property real age: (fire.time + ember.index * ember.life / 7) / ember.life
             readonly property real cycle: Math.floor(ember.age) * 7 + ember.index
             readonly property real u: ember.age - Math.floor(ember.age)
-            // Fewer embers on a quiet flame, and never the same path twice in a row.
-            readonly property bool lit: fire.noise(ember.cycle + 0.5) < 0.35 + 0.65 * fire.heat
-            readonly property real fromX: fire.baseX + (fire.noise(ember.cycle + 1.5) - 0.5) * fire.breadth * 1.4
-            readonly property real fromY: fire.baseY - fire.reach * (0.45 + 0.4 * fire.noise(ember.cycle + 2.5))
+            // Nothing here follows the voice: an ember in flight would blink or bob with it.
+            readonly property bool lit: fire.noise(ember.cycle + 0.5) < 0.7
+            readonly property real fromX: fire.baseX + (fire.noise(ember.cycle + 1.5) - 0.5) * fire.width * 0.3
+            readonly property real fromY: fire.baseY * (0.6 - 0.3 * fire.noise(ember.cycle + 2.5))
             readonly property real drift: (fire.noise(ember.cycle + 3.5) - 0.5) * 18
             // Hops up for the first quarter of its life, an eighth of its fall, so it stays inside
             // the pill, then falls past where it left.
@@ -202,7 +207,7 @@ Item {
             y: ember.fromY + ember.lift - ember.height / 2
             // The core's pale yellow vanishes on a light ground.
             color: ember.index % 2 && fire.theme.dark ? fire.theme.fireCore : fire.theme.fireEdge
-            opacity: ember.lit ? Math.min(1, ember.u * 8) * (1 - ember.u) : 0
+            opacity: ember.lit ? fire.sparks * Math.min(1, ember.u * 8) * (1 - ember.u) : 0
         }
     }
 
