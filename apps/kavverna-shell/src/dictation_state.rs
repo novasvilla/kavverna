@@ -967,8 +967,8 @@ impl On {
             Ok(microphone) => microphone,
             Err(err) => return self.failed(&err, on_change),
         };
-        // After the microphone, never before, so it cannot hold the first words back. Left in
-        // the recording: a click this short and soft transcribes to nothing.
+        // After the microphone, never before, so it cannot hold the first words back. The click
+        // stays in the recording; voice detection drops it from a take with no speech.
         if sounds() {
             Chime::Ready.play();
         }
