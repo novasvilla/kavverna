@@ -15,7 +15,7 @@ pub use engine::Engine;
 pub use microphone::Microphone;
 pub use models::{
     AdoptError, CATALOGUE, DownloadError, ELSEWHERE, MODEL_SOURCE, Model, ModelStore, Placement,
-    VAD, VAD_SOURCE, download, elsewhere, elsewhere_in, recommend,
+    Placer, VAD, VAD_SOURCE, download, elsewhere, elsewhere_in, recommend, share,
 };
 pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};

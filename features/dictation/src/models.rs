@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -171,13 +171,14 @@ impl ModelStore {
         found
     }
 
-    /// Places a model found elsewhere in this store once its SHA-256 matches, by a clone that
-    /// shares the blocks, a hard link, or a copy, in that order. `from` is only ever read.
-    /// `progress` gets bytes hashed and bytes expected.
+    /// Places a model found elsewhere in this store once its SHA-256 matches, by what `placer`
+    /// shares (a clone of the blocks, then a hard link), then by a copy if it allows one.
+    /// `from` is only ever read. `progress` gets bytes checked and bytes expected.
     pub fn adopt(
         &self,
         model: &Model,
         from: &Path,
+        placer: Placer,
         mut progress: impl FnMut(u64, u64),
         cancel: &AtomicBool,
     ) -> Result<Placement, AdoptError> {
@@ -194,17 +195,24 @@ impl ModelStore {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-        let placement = place(from, &part)?;
+        let mut report = |checked| progress(checked, model.bytes);
         // What is hashed is what this store now holds, not what the source held a moment ago.
-        let verified = match digest(&part, |hashed| progress(hashed, model.bytes), cancel) {
+        let (placement, checked) = match (placer.share)(from, &part) {
+            Some(placement) => (placement, digest(&part, &mut report, cancel)),
+            None if placer.copy => (Placement::Copy, copy_hashing(from, &part, report, cancel)),
+            None => return Err(AdoptError::WouldCopy),
+        };
+        let verified = match checked {
             Ok(Some(sha256)) if sha256 == model.sha256 => Ok(()),
             Ok(Some(_)) => Err(AdoptError::Checksum),
             Ok(None) => Err(AdoptError::Cancelled),
             Err(err) => Err(err.into()),
         };
         if let Err(err) = verified {
-            fs::remove_file(&part)?;
-            return Err(err);
+            match fs::remove_file(&part) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => return Err(err),
+            }
         }
         fs::rename(&part, self.path(model))?;
         File::open(&self.0)?.sync_all()?;
@@ -272,25 +280,60 @@ pub enum AdoptError {
     Checksum,
     #[error("the check was cancelled")]
     Cancelled,
+    #[error("only a full copy could place the model")]
+    WouldCopy,
     #[error("could not place the model: {0}")]
     Disk(#[from] io::Error),
 }
 
-fn place(from: &Path, to: &Path) -> io::Result<Placement> {
-    if reflink_copy::reflink(from, to).is_ok() {
-        return Ok(Placement::Clone);
-    }
-    // Fails across filesystems, which is what leaves the copy.
-    if fs::hard_link(from, to).is_ok() {
-        return Ok(Placement::Link);
-    }
-    copy(from, to)
+/// How `ModelStore::adopt` may place a model. A copy costs the model's full size on disk, so
+/// it is only allowed when somebody asked for the model.
+#[derive(Clone, Copy)]
+pub struct Placer {
+    pub share: fn(&Path, &Path) -> Option<Placement>,
+    pub copy: bool,
 }
 
-fn copy(from: &Path, to: &Path) -> io::Result<Placement> {
-    fs::copy(from, to)?;
-    File::open(to)?.sync_all()?;
-    Ok(Placement::Copy)
+impl Placer {
+    pub const SHARED: Self = Self { share, copy: false };
+    pub const COPYING: Self = Self { share, copy: true };
+}
+
+/// A clone of the blocks, else a hard link, which fails across filesystems.
+pub fn share(from: &Path, to: &Path) -> Option<Placement> {
+    if reflink_copy::reflink(from, to).is_ok() {
+        return Some(Placement::Clone);
+    }
+    fs::hard_link(from, to).is_ok().then_some(Placement::Link)
+}
+
+/// Copies and hashes in one pass, so a copy reads the source once.
+fn copy_hashing(
+    from: &Path,
+    to: &Path,
+    mut progress: impl FnMut(u64),
+    cancel: &AtomicBool,
+) -> io::Result<Option<String>> {
+    let mut source = File::open(from)?;
+    let mut target = File::options().write(true).create_new(true).open(to)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    let mut copied = 0;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let read = source.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        target.write_all(&buffer[..read])?;
+        copied += read as u64;
+        progress(copied);
+    }
+    target.sync_all()?;
+    Ok(Some(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()))
 }
 
 /// Fetches `base_url` + the model's file into the store, resuming an earlier `.part` and moving
@@ -539,7 +582,9 @@ mod tests {
         let source = source_holding(home.path(), &body);
         let mut hashed = 0;
 
-        store.adopt(model, &source, |held, _| hashed = held, &AtomicBool::new(false)).unwrap();
+        store
+            .adopt(model, &source, Placer::SHARED, |held, _| hashed = held, &AtomicBool::new(false))
+            .unwrap();
 
         assert_eq!(fs::read(store.path(model)).unwrap(), body);
         assert!(!store.part(model).exists());
@@ -562,7 +607,7 @@ mod tests {
         let link = root.join("ggml-fake.bin");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        store.adopt(model, &link, |_, _| {}, &AtomicBool::new(false)).unwrap();
+        store.adopt(model, &link, Placer::SHARED, |_, _| {}, &AtomicBool::new(false)).unwrap();
         fs::remove_file(&real).unwrap();
         fs::write(&real, b"replaced by the other app").unwrap();
 
@@ -581,7 +626,8 @@ mod tests {
         let (home, store) = home_and_store();
         let source = source_holding(home.path(), &other);
 
-        let result = store.adopt(model, &source, |_, _| {}, &AtomicBool::new(false));
+        let result =
+            store.adopt(model, &source, Placer::SHARED, |_, _| {}, &AtomicBool::new(false));
 
         assert!(matches!(result, Err(AdoptError::Checksum)), "{result:?}");
         assert!(!store.path(model).exists());
@@ -596,7 +642,7 @@ mod tests {
         let (home, store) = home_and_store();
         let source = source_holding(home.path(), &body);
 
-        let result = store.adopt(model, &source, |_, _| {}, &AtomicBool::new(true));
+        let result = store.adopt(model, &source, Placer::SHARED, |_, _| {}, &AtomicBool::new(true));
 
         assert!(matches!(result, Err(AdoptError::Cancelled)), "{result:?}");
         assert!(!store.path(model).exists());
@@ -604,17 +650,59 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), body);
     }
 
-    /// The temporary folder shares one filesystem, so the clone or the link always succeeds there
-    /// and the copy is only reached directly.
+    /// Another filesystem, where neither a clone nor a hard link can share the blocks.
+    const UNSHARED: fn(&Path, &Path) -> Option<Placement> = |_, _| None;
+
     #[test]
-    fn the_last_resort_copy_is_a_separate_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
-        fs::write(&from, b"model").unwrap();
+    fn a_model_that_only_a_copy_could_place_is_left_where_it_is() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &body);
+        let placer = Placer { share: UNSHARED, copy: false };
 
-        assert_eq!(copy(&from, &to).unwrap(), Placement::Copy);
-        fs::write(&to, b"changed").unwrap();
+        let result = store.adopt(model, &source, placer, |_, _| {}, &AtomicBool::new(false));
 
-        assert_eq!(fs::read(&from).unwrap(), b"model");
+        assert!(matches!(result, Err(AdoptError::WouldCopy)), "{result:?}");
+        assert!(!store.path(model).exists());
+        assert!(!store.part(model).exists());
+    }
+
+    #[test]
+    fn a_copy_when_asked_is_a_verified_file_of_its_own() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &body);
+        let placer = Placer { share: UNSHARED, copy: true };
+        let mut copied = 0;
+
+        let placement = store
+            .adopt(model, &source, placer, |held, _| copied = held, &AtomicBool::new(false))
+            .unwrap();
+        fs::write(&source, b"changed").unwrap();
+
+        assert_eq!(placement, Placement::Copy);
+        assert_eq!(copied, model.bytes);
+        assert_eq!(fs::read(store.path(model)).unwrap(), body);
+        assert!(!store.part(model).exists());
+    }
+
+    #[test]
+    fn a_copy_that_fails_the_checksum_leaves_nothing() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let mut other = body.clone();
+        other[0] ^= 0xff;
+        let (home, store) = home_and_store();
+        let source = source_holding(home.path(), &other);
+        let placer = Placer { share: UNSHARED, copy: true };
+
+        let result = store.adopt(model, &source, placer, |_, _| {}, &AtomicBool::new(false));
+
+        assert!(matches!(result, Err(AdoptError::Checksum)), "{result:?}");
+        assert!(!store.path(model).exists());
+        assert!(!store.part(model).exists());
+        assert_eq!(fs::read(&source).unwrap(), other);
     }
 }

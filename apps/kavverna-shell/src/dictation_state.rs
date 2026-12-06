@@ -3,8 +3,8 @@ use crate::settings;
 use crate::utilities::{self, Part};
 use dictation::{
     AdoptError, CATALOGUE, Card, Config, Device, Dictation, DictationError, DownloadError, Engine,
-    MODEL_SOURCE, Microphone, Model, ModelStore, Progress, Recognizer, VAD, VAD_SOURCE, Vocabulary,
-    WhisperRecognizer,
+    MODEL_SOURCE, Microphone, Model, ModelStore, Placer, Progress, Recognizer, VAD, VAD_SOURCE,
+    Vocabulary, WhisperRecognizer,
 };
 use feature_catalog::Feature;
 use kde_bridge::windows::WindowRef;
@@ -362,8 +362,8 @@ struct Fetch {
 
 struct Adoption {
     models: Vec<&'static Model>,
-    /// Asked for by Download: fetched if none of its copies passes the check.
-    then_download: Option<&'static Model>,
+    /// Asked for by Download: shown as a download, and fetched if no copy passes the check.
+    asked: Option<&'static Model>,
     found: Arc<Mutex<Vec<(String, u64, u64)>>>,
     /// Each file tried, with how it went.
     worker: JoinHandle<Vec<Adopted>>,
@@ -382,6 +382,8 @@ struct Models {
     shown_found: Vec<(String, u64, u64)>,
     /// Files that failed their check, never offered again while Kavverna runs.
     rejected: HashSet<PathBuf>,
+    /// Files only a copy could place, used only when their model's Download is pressed.
+    unshared: HashSet<PathBuf>,
 }
 
 impl Models {
@@ -399,15 +401,14 @@ impl Models {
         if was.iter().any(|declined| declined == model.id) {
             settings::put_texts(settings::DICTATION_MODELS_DECLINED, &without(was, model.id));
         }
-        // A copy another app already holds is adopted instead; the network is the fallback.
-        self.look(store.clone(), &dictation::elsewhere(), on_change);
-        if let Some(adoption) = self.adoption.as_mut()
-            && adoption.models.contains(&model)
-        {
-            adoption.then_download = Some(model);
-            return;
+        // A verified copy another app already holds is used instead; the network is the fallback.
+        let candidates = asked_for(store.found_elsewhere(&dictation::elsewhere()), model);
+        let candidates = offered(candidates, &[], &self.rejected);
+        if candidates.is_empty() {
+            self.start_download(model, store, on_change);
+        } else {
+            self.adopt(store, candidates, Placer::COPYING, Some(model), on_change);
         }
-        self.start_download(model, store, on_change);
     }
 
     fn start_download(&mut self, model: &'static Model, store: ModelStore, on_change: &dyn Fn()) {
@@ -446,9 +447,21 @@ impl Models {
             return;
         }
         let candidates = offered(store.found_elsewhere(roots), &declined(), &self.rejected);
-        if candidates.is_empty() {
-            return;
+        let candidates: Vec<_> =
+            candidates.into_iter().filter(|(_, path)| !self.unshared.contains(path)).collect();
+        if !candidates.is_empty() {
+            self.adopt(store, candidates, Placer::SHARED, None, on_change);
         }
+    }
+
+    fn adopt(
+        &mut self,
+        store: ModelStore,
+        candidates: Vec<(&'static Model, PathBuf)>,
+        placer: Placer,
+        asked: Option<&'static Model>,
+        on_change: &dyn Fn(),
+    ) {
         let mut models: Vec<&'static Model> = Vec::new();
         for (model, _) in &candidates {
             if !models.contains(model) {
@@ -462,14 +475,13 @@ impl Models {
             let found = found.clone();
             std::thread::Builder::new()
                 .name("kavverna-models".to_owned())
-                .spawn(move || adopt_found(&store, candidates, &found))
+                .spawn(move || adopt_found(&store, candidates, placer, &found))
         };
         let Ok(worker) = worker else {
             return;
         };
-        self.shown_found = lock_found(&found).clone();
-        self.adoption = Some(Adoption { models, then_download: None, found, worker });
-        publish_found(self.shown_found.clone(), on_change);
+        self.adoption = Some(Adoption { models, asked, found, worker });
+        self.tick_adoption(on_change);
     }
 
     fn cancel(&self) {
@@ -523,7 +535,13 @@ impl Models {
         };
         if !adoption.worker.is_finished() {
             let now = lock_found(&adoption.found).clone();
-            if now != self.shown_found {
+            if let Some(asked) = adoption.asked {
+                let shown = now.into_iter().find(|entry| entry.0 == asked.id);
+                if shown.is_some() && shown != self.shown {
+                    self.shown = shown;
+                    publish_download(self.shown.clone(), String::new(), on_change);
+                }
+            } else if now != self.shown_found {
                 self.shown_found = now;
                 publish_found(self.shown_found.clone(), on_change);
             }
@@ -539,6 +557,11 @@ impl Models {
                         "adopted a speech model found on disk");
                     adopted.push(model);
                 }
+                Err(AdoptError::WouldCopy) => {
+                    tracing::debug!(model = model.id, from = %path.display(),
+                        "a model found on disk is on another filesystem; left for Download");
+                    self.unshared.insert(path);
+                }
                 Err(err) => {
                     tracing::debug!(%err, model = model.id, from = %path.display(),
                         "a model found on disk was not adopted");
@@ -552,10 +575,14 @@ impl Models {
             settings::put_text(settings::DICTATION_MODEL, first.file);
         }
         publish_found(Vec::new(), on_change);
-        if let (Some(model), Some(store)) = (adoption.then_download, ModelStore::local())
-            && !(store.holds(model) && store.holds(&VAD))
-        {
-            self.start_download(model, store, on_change);
+        if let Some(asked) = adoption.asked {
+            self.shown = None;
+            publish_download(None, String::new(), on_change);
+            if let Some(store) = ModelStore::local()
+                && !(store.holds(asked) && store.holds(&VAD))
+            {
+                self.start_download(asked, store, on_change);
+            }
         }
     }
 
@@ -632,11 +659,20 @@ fn offered(
         .collect()
 }
 
+/// The files Download may use for `model`: its own, and voice detection's, which it fetches too.
+fn asked_for(
+    found: Vec<(&'static Model, PathBuf)>,
+    model: &'static Model,
+) -> Vec<(&'static Model, PathBuf)> {
+    found.into_iter().filter(|(found, _)| found.id == model.id || found.id == VAD.id).collect()
+}
+
 /// Each model is placed from the first of its files that passes the check; the others are
 /// left untried.
 fn adopt_found(
     store: &ModelStore,
     candidates: Vec<(&'static Model, PathBuf)>,
+    placer: Placer,
     found: &Mutex<Vec<(String, u64, u64)>>,
 ) -> Vec<Adopted> {
     let never = AtomicBool::new(false);
@@ -650,7 +686,7 @@ fn adopt_found(
                 *entry = (model.id.to_owned(), hashed, total);
             }
         };
-        let result = store.adopt(model, path, report, &never);
+        let result = store.adopt(model, path, placer, report, &never);
         let another = candidates[at + 1..].iter().any(|(later, _)| later.id == model.id);
         if result.is_ok() || !another {
             lock_found(found).retain(|entry| entry.0 != model.id);
@@ -1244,6 +1280,7 @@ mod tests {
         let tried = adopt_found(
             &store,
             vec![(model, bad.clone()), (model, good.clone()), (model, spare)],
+            Placer::SHARED,
             &found,
         );
 
@@ -1253,6 +1290,56 @@ mod tests {
         assert!(store.holds(model));
         assert_eq!(std::fs::read(&bad).unwrap(), other);
         assert!(lock_found(&found).is_empty());
+    }
+
+    /// Another filesystem, where neither a clone nor a hard link can share the blocks.
+    const ON_ANOTHER_DISK: Placer = Placer { share: |_, _| None, copy: false };
+
+    #[test]
+    fn a_scan_adopts_nothing_that_only_a_copy_could_place() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("elsewhere.bin");
+        std::fs::write(&source, &body).unwrap();
+        let store = ModelStore::at(dir.path().join("models"));
+        let found = Mutex::new(vec![(model.id.to_owned(), 0, model.bytes)]);
+
+        let tried = adopt_found(&store, vec![(model, source)], ON_ANOTHER_DISK, &found);
+
+        assert!(matches!(tried[0], (_, _, Err(AdoptError::WouldCopy))));
+        assert!(!store.holds(model));
+        assert!(lock_found(&found).is_empty());
+    }
+
+    #[test]
+    fn download_copies_a_verified_model_from_disk_instead_of_the_network() {
+        let body = vec![7; 4096];
+        let model = model_of(&body);
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("elsewhere.bin");
+        std::fs::write(&source, &body).unwrap();
+        let store = ModelStore::at(dir.path().join("models"));
+        let found = Mutex::new(vec![(model.id.to_owned(), 0, model.bytes)]);
+        let asked = Placer { copy: true, ..ON_ANOTHER_DISK };
+
+        let tried = adopt_found(&store, vec![(model, source.clone())], asked, &found);
+
+        assert!(matches!(tried[0], (_, _, Ok(dictation::Placement::Copy))));
+        assert_eq!(std::fs::read(store.path(model)).unwrap(), body);
+        assert_eq!(std::fs::read(&source).unwrap(), body);
+    }
+
+    #[test]
+    fn download_looks_only_at_its_model_and_voice_detection() {
+        let (small, base) = (catalogued("small").unwrap(), catalogued("base").unwrap());
+        let found = vec![
+            (base, PathBuf::from("/a/ggml-base.bin")),
+            (small, PathBuf::from("/a/ggml-small.bin")),
+            (&VAD, PathBuf::from("/a/vad.bin")),
+        ];
+        let kept: Vec<&str> = asked_for(found, small).iter().map(|(model, _)| model.id).collect();
+        assert_eq!(kept, ["small", "vad"]);
     }
 
     #[test]
