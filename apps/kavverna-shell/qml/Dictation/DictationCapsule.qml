@@ -253,6 +253,7 @@ Item {
             heat: capsule.heat
             flicker: capsule.flicker
             dim: capsule.dim
+            sparking: capsule.motion && capsule.stage === capsule.listening && !capsule.dim
         }
 
         Item {

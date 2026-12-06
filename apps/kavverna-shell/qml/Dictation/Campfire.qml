@@ -17,6 +17,8 @@ Item {
     /// Near 1, the shared flicker the pill's firelight also follows.
     property real flicker: 1
     property bool dim: false
+    /// Embers pop from the flame only while it is fed by a voice.
+    property bool sparking: false
 
     implicitWidth: 26
     implicitHeight: 40
@@ -34,6 +36,12 @@ Item {
     readonly property real baseY: fire.hearthY + fire.hearthHeight * 0.153
     readonly property real breadth: fire.width * (0.20 + 0.04 * fire.heat)
     readonly property real reach: fire.baseY * (0.62 + 0.33 * fire.heat) * fire.flicker
+
+    // Repeatable noise from 0 to 1, so an ember's flight is drawn again the same at the same time.
+    function noise(n) {
+        const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453
+        return s - Math.floor(s)
+    }
 
     opacity: fire.dim ? fire.theme.gone : 1
     Behavior on opacity {
@@ -163,6 +171,39 @@ Item {
         seed: 9
         tipColour: fire.theme.fireCore
         baseColour: fire.theme.fireCore
+    }
+
+    Repeater {
+        model: fire.sparking ? 7 : 0
+
+        Rectangle {
+            id: ember
+
+            required property int index
+
+            readonly property real life: 0.9 + 0.12 * (ember.index % 3)
+            readonly property real age: (fire.time + ember.index * ember.life / 7) / ember.life
+            readonly property real cycle: Math.floor(ember.age) * 7 + ember.index
+            readonly property real u: ember.age - Math.floor(ember.age)
+            // Fewer embers on a quiet flame, and never the same path twice in a row.
+            readonly property bool lit: fire.noise(ember.cycle + 0.5) < 0.35 + 0.65 * fire.heat
+            readonly property real fromX: fire.baseX + (fire.noise(ember.cycle + 1.5) - 0.5) * fire.breadth * 1.4
+            readonly property real fromY: fire.baseY - fire.reach * (0.45 + 0.4 * fire.noise(ember.cycle + 2.5))
+            readonly property real drift: (fire.noise(ember.cycle + 3.5) - 0.5) * 18
+            // Hops up for the first quarter of its life, an eighth of its fall, so it stays inside
+            // the pill, then falls past where it left.
+            readonly property real fall: 12 + 12 * fire.noise(ember.cycle + 4.5)
+            readonly property real lift: 2 * ember.fall * ember.u * (ember.u - 0.5)
+
+            width: fire.noise(ember.cycle + 5.5) < 0.5 ? 2 : 3
+            height: ember.width
+            radius: ember.width / 2
+            x: ember.fromX + ember.drift * ember.u - ember.width / 2
+            y: ember.fromY + ember.lift - ember.height / 2
+            // The core's pale yellow vanishes on a light ground.
+            color: ember.index % 2 && fire.theme.dark ? fire.theme.fireCore : fire.theme.fireEdge
+            opacity: ember.lit ? Math.min(1, ember.u * 8) * (1 - ember.u) : 0
+        }
     }
 
     Mark {
