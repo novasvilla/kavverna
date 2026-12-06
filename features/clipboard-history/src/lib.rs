@@ -4,6 +4,7 @@ pub mod auto_clear;
 pub mod entry;
 pub mod history;
 pub mod klipper;
+pub mod listing;
 pub mod selection;
 pub mod sensitivity;
 pub mod store;

@@ -1,5 +1,6 @@
 use crate::settings;
 use crate::utilities::{self, Part};
+use clipboard_history::listing::kind_name;
 use clipboard_history::{
     Command, Commands, Entry, History, Kind, Settings, Snapshot, Summary, Window,
 };
@@ -117,16 +118,6 @@ fn settle_searches(keystrokes: Receiver<String>) {
             send(Command::Search(text));
         }
     }
-}
-
-/// The kind a person would name: a text that is one web address is a link. Judged on the
-/// preview, which keeps the start of the text, and a link longer than the cut is still one
-/// address with no spaces in it.
-pub fn kind_name(kind: Kind, preview: &str) -> &'static str {
-    let address = preview.trim().trim_end_matches('\u{2026}');
-    let link = (address.starts_with("https://") || address.starts_with("http://"))
-        && !address.contains(char::is_whitespace);
-    if kind == Kind::Text && link { "link" } else { kind.as_str() }
 }
 
 /// What reading an entry whole gives back: the text itself, a list of files one path a line,
@@ -465,18 +456,6 @@ mod tests {
         assert_eq!(debounce.due(at(250)).as_deref(), Some("ap"));
         assert_eq!(debounce.due(at(400)), None, "asked once, not once per key");
         assert_eq!(debounce.wait(at(400)), None);
-    }
-
-    #[test]
-    fn a_link_is_one_address_and_nothing_else() {
-        assert_eq!(kind_name(Kind::Text, "https://example.org/a?b=c"), "link");
-        assert_eq!(kind_name(Kind::Text, "  http://example.org "), "link");
-        let long = format!("https://example.org/{}\u{2026}", "x".repeat(200));
-        assert_eq!(kind_name(Kind::Text, &long), "link");
-        assert_eq!(kind_name(Kind::Text, "see https://example.org"), "text");
-        assert_eq!(kind_name(Kind::Text, "https://example.org and more"), "text");
-        assert_eq!(kind_name(Kind::Files, "https://example.org"), "files");
-        assert_eq!(kind_name(Kind::Image, "1920\u{d7}1080"), "image");
     }
 
     #[test]

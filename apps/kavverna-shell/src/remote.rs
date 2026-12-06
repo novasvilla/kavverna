@@ -1,10 +1,11 @@
 use crate::command::{self, Command};
-use crate::{awake_state, pages, panel, process_state};
+use crate::{awake_state, pages, panel};
 use feature_catalog::Feature;
 use keep_awake::Hold;
 use keep_awake::{format_compact, format_duration};
 use std::sync::OnceLock;
 use std::time::Duration;
+use system_monitor::{application_rows, port_rows};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::interface;
 
@@ -128,10 +129,10 @@ impl Shell {
     async fn top_applications(&self, resource: String, limit: u32) -> zbus::fdo::Result<String> {
         system_monitor_installed()?;
         let limit = match limit {
-            0 => process_state::SHOWN,
+            0 => application_rows::SHOWN,
             limit => usize::try_from(limit).unwrap_or(usize::MAX),
         };
-        off_the_bus(move || process_state::top_applications_json(&resource, limit))
+        off_the_bus(move || application_rows::top_applications_json(&resource, limit))
             .await?
             .map_err(zbus::fdo::Error::InvalidArgs)
     }
@@ -139,7 +140,7 @@ impl Shell {
     /// The ports this user's programs listen on, as JSON, the list the panel shows.
     async fn listening_ports(&self) -> zbus::fdo::Result<String> {
         system_monitor_installed()?;
-        off_the_bus(process_state::listening_ports_json).await
+        off_the_bus(port_rows::listening_ports_json).await
     }
 
     /// One window of the clipboard history as JSON: `total`, `offset` and `entries`, each with

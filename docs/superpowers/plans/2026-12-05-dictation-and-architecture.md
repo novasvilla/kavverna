@@ -15,11 +15,11 @@ match. Nothing here is silently overwritten.
 |---|---|---|
 | 1. Dictation | Core and app (reviewed): PipeWire microphone, live words, whisper.cpp on Vulkan on the main card, load on demand and idle unload, spoken punctuation, vocabulary, `Meta+H` hold or tap, paste where dictation started, verified downloads, Settings section, pill with Kavverna's campfire in the theme's colours (P4b.4, rim on Torch light), Tools card, stop after silence, muted-microphone notice, models other apps downloaded adopted by reflink (P3.4), `turbo-q5` for 2-4 GiB cards (P3.5). Installed locally at `802593d`. | By-hand checks (P4.5): browser and VS Code paste, focus moved while speaking, silence auto-stop with the author's microphone, pill buttons, `nvidia-smi` after switching off (needs a reboot: NVIDIA driver 620.85 installed, 620.73 loaded), one real Download. |
 | 2. Self-update | Tasks 1-4 (reviewed, three fix rounds): network crate, updates crate, signed releases, shell wiring with root-side re-verification, rollback through `pacman -U` on a root-verified kept package, stepping fully aside during the watch. Off by default. | Task 5 by hand with real releases (R4, R5). |
-| 3. Architecture | A3, A1, A2 (reviewed). | A6 (candidates 5 and 6). A5 not needed. |
+| 3. Architecture | A3, A1, A2 (reviewed); A6, candidates 5 and 6 (in review). | A5 not needed. |
 | 3b. Tools page | T1 quick toggles, T3 `Meta+K` guide (in review). | By hand by the author: dark mode, night light, lock, screens off, eject, the guide on screen. T2 file transcription goes in `v0.7.1`. |
 | 4. Release | Nothing yet. | R1 the author's staged work on `main`; R2 CI green; R3 `v0.7.0` (card before push and tag); R4 install from GitHub; R5 `v0.7.1` proves self-update; R6 docs, website, LinkedIn folder. |
 
-Order from here: A6, by-hand checks with the author, release `v0.7.0`; then file transcription
+Order from here: by-hand checks with the author, release `v0.7.0`; then file transcription
 (T2) and `v0.7.1` through self-update; then R6. The handoff for a
 fresh session is `.superpowers/HANDOFF.md` in the worktree (not committed).
 
@@ -324,7 +324,7 @@ locality). P1 already takes the parts dictation needs.
 - [x] A4. Done in P1.3 (candidate 7).
 - [ ] A5. Screen geometry and drag shared by panel, shelf and overlay (candidate 4), if the
       overlay needs it.
-- [ ] A6. Candidates 5 and 6, after the above.
+- [x] A6. Candidates 5 and 6, after the above.
 
 | # | Candidate | Main files | Friction | Strength |
 |---|---|---|---|---|

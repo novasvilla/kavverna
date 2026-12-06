@@ -33,12 +33,16 @@
 //! - Roles: `key`, `port`, `transport`, `address`, `exposure`, `exposure_text`, `name`, `icon`,
 //!   `pid`, `url`, `endable`, `confirm_text`, `open`, `feedback`, `feedback_kind`.
 
-use crate::process_state::{self, PortRow, Resource, Row};
+use crate::process_state;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 use std::sync::Mutex;
+use system_monitor::application_rows::{
+    self, Edit, Feedback, Phase, Resource, Row, SHOWN, SHOWN_EXPANDED, Shown, edits,
+};
+use system_monitor::port_rows::{PortRow, PortsShown};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -286,48 +290,6 @@ pub struct PortsViewRust {
     rows: Vec<PortRow>,
 }
 
-/// One step that turns a list of keys into another, in the order the model must be told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Edit {
-    Remove(usize),
-    Insert(usize),
-    /// Always upward, so `to` is also where Qt's destination row goes.
-    Move {
-        from: usize,
-        to: usize,
-    },
-}
-
-/// The fewest plain steps from `old` to `new` that keep every surviving row's delegate:
-/// removals bottom up, then each place filled in turn by moving the row up to it or inserting.
-pub fn edits(old: &[String], new: &[String]) -> Vec<Edit> {
-    let mut steps = Vec::new();
-    let mut current = old.to_vec();
-    for at in (0..current.len()).rev() {
-        if !new.contains(&current[at]) {
-            steps.push(Edit::Remove(at));
-            current.remove(at);
-        }
-    }
-    for (at, key) in new.iter().enumerate() {
-        if current.get(at) == Some(key) {
-            continue;
-        }
-        match current.iter().position(|held| held == key) {
-            Some(from) => {
-                steps.push(Edit::Move { from, to: at });
-                let moved = current.remove(from);
-                current.insert(at, moved);
-            }
-            None => {
-                steps.push(Edit::Insert(at));
-                current.insert(at, key.clone());
-            }
-        }
-    }
-    steps
-}
-
 fn text(value: &str) -> QVariant {
     QVariant::from(&QString::from(value))
 }
@@ -344,7 +306,7 @@ fn roles(names: &[&str]) -> QHash<QHashPair_i32_QByteArray> {
     hash
 }
 
-fn feedback_parts(feedback: &Option<process_state::Feedback>) -> (&str, &str) {
+fn feedback_parts(feedback: &Option<Feedback>) -> (&str, &str) {
     feedback.as_ref().map_or(("", ""), |said| (said.text.as_str(), said.kind.name()))
 }
 
@@ -491,7 +453,7 @@ impl qobject::ProcessView {
         self.apply(process_state::get());
     }
 
-    fn apply(mut self: Pin<&mut Self>, shown: process_state::Shown) {
+    fn apply(mut self: Pin<&mut Self>, shown: Shown) {
         // The worker closes the fold when the panel hides; everything else about which fold is
         // open is QML's to say.
         if process_state::wanted_resource().is_none() && !self.open_fold().is_empty() {
@@ -499,20 +461,19 @@ impl qobject::ProcessView {
         }
         let asked = Resource::from_name(&self.open_fold().to_string());
         let (phase, status, summary, rows) = match asked {
-            None => (process_state::Phase::Closed, String::new(), String::new(), Vec::new()),
+            None => (Phase::Closed, String::new(), String::new(), Vec::new()),
             Some(resource)
                 if shown.resource != Some(resource)
                     || (resource == Resource::Graphics
                         && shown.card != self.card_name().to_string()) =>
             {
-                let phase = process_state::Phase::Measuring;
-                (phase, process_state::status_text(resource, phase), String::new(), Vec::new())
+                let phase = Phase::Measuring;
+                (phase, application_rows::status_text(resource, phase), String::new(), Vec::new())
             }
             Some(_) => (shown.phase, shown.status_text, shown.summary_text, shown.rows),
         };
-        let shown_rows =
-            if *self.expanded() { process_state::SHOWN_EXPANDED } else { process_state::SHOWN };
-        let has_more = rows.len() > process_state::SHOWN;
+        let shown_rows = if *self.expanded() { SHOWN_EXPANDED } else { SHOWN };
+        let has_more = rows.len() > SHOWN;
         self.as_mut().set_phase(QString::from(phase.name()));
         self.as_mut().set_status_text(QString::from(&status));
         self.as_mut().set_summary_text(QString::from(&summary));
@@ -571,7 +532,7 @@ impl qobject::PortsView {
         process_state::end_port(&key.to_string(), true, publish_ports);
     }
 
-    fn apply(mut self: Pin<&mut Self>, shown: process_state::PortsShown) {
+    fn apply(mut self: Pin<&mut Self>, shown: PortsShown) {
         self.as_mut().set_refreshing(shown.refreshing);
         self.as_mut().set_status_text(QString::from(shown.status_text()));
         sync(self, shown.rows);
@@ -627,60 +588,5 @@ pub fn publish_ports() {
     };
     if let Some(thread) = view.as_ref() {
         let _ = thread.queue(|view| view.apply(process_state::ports()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn keys(names: &[&str]) -> Vec<String> {
-        names.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    fn replay(old: &[String], steps: &[Edit], new: &[String]) -> Vec<String> {
-        let mut current = old.to_vec();
-        for step in steps {
-            match *step {
-                Edit::Remove(at) => {
-                    current.remove(at);
-                }
-                Edit::Insert(at) => current.insert(at, new[at].clone()),
-                Edit::Move { from, to } => {
-                    assert!(to < from, "a move is always upward");
-                    let moved = current.remove(from);
-                    current.insert(to, moved);
-                }
-            }
-        }
-        current
-    }
-
-    #[test]
-    fn unchanged_keys_need_no_edit_at_all() {
-        let order = keys(&["a", "b", "c"]);
-        assert!(edits(&order, &order).is_empty(), "figures alone arrive as dataChanged");
-    }
-
-    #[test]
-    fn a_swap_is_one_move_and_keeps_every_row() {
-        let steps = edits(&keys(&["a", "b", "c"]), &keys(&["b", "a", "c"]));
-        assert_eq!(steps, vec![Edit::Move { from: 1, to: 0 }]);
-    }
-
-    #[test]
-    fn any_reordering_replays_to_the_new_list() {
-        let cases = [
-            (vec!["a", "b", "c", "d"], vec!["d", "c", "b", "a"]),
-            (vec!["a", "b", "c"], vec!["x", "c", "a"]),
-            (vec![], vec!["a", "b"]),
-            (vec!["a", "b"], vec![]),
-            (vec!["a", "b", "c", "d", "e"], vec!["e", "a", "y", "c"]),
-        ];
-        for (old, new) in cases {
-            let (old, new) = (keys(&old), keys(&new));
-            let steps = edits(&old, &new);
-            assert_eq!(replay(&old, &steps, &new), new, "{old:?} to {new:?}");
-        }
     }
 }

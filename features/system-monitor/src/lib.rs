@@ -1,12 +1,14 @@
 //! Reading what the machine is and what it is doing: the processor it names itself after, its
 //! load and speed, memory, graphics and temperatures, and which applications are spending it.
 
+pub mod application_rows;
 mod disk;
 mod graphics;
 mod listening;
 mod memory;
 mod network;
 mod nvidia;
+pub mod port_rows;
 mod processes;
 mod processor;
 mod thermal;
