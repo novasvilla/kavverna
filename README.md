@@ -48,12 +48,20 @@
     <img src="docs/assets/readme/light-agents.png" width="186" alt="AI agents: how much of each Claude Code and Codex window is used, and when it resets">
   </picture>
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-tools.png">
+    <img src="docs/assets/readme/light-tools.png" width="186" alt="Tools: quick toggles, the dictation card with its model, language and silence, and the mouse jiggle">
+  </picture>
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-clipboard.png">
     <img src="docs/assets/readme/light-clipboard.png" width="186" alt="Clipboard history with search and quick paste shortcuts">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-settings.png">
-    <img src="docs/assets/readme/light-settings.png" width="186" alt="Settings, with every utility and its own switch">
+    <img src="docs/assets/readme/light-settings.png" width="186" alt="Settings, an index of groups with one open at a time">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-settings-dictation.png">
+    <img src="docs/assets/readme/light-settings-dictation.png" width="186" alt="Settings, Dictation: speech models to download, use or delete, language, silence, sounds, words and graphics card">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-shelf.png">
@@ -76,7 +84,8 @@
 </p>
 
 Per application volume and routing, a real system monitor, clipboard history with a picker on
-a shortcut, a shelf that holds files mid-task, keep awake, and a pointer that refuses to go
+a shortcut, a shelf that holds files mid-task, dictation that never leaves the machine, quick
+toggles, every global shortcut on one screen, keep awake, and a pointer that refuses to go
 idle. The tools a Plasma desktop spreads across half a dozen applets, or does not ship at all,
 behind one icon in the tray, with no account, no telemetry and no subscription.
 
@@ -119,6 +128,42 @@ not. See [CREDITS.md](CREDITS.md).
   is plugged back in.
 - **Step through the outputs you choose** from a shortcut or the tray, not through every
   output there is.
+
+### Dictation
+
+- **Hold `Meta+H` and speak**, and the words are pasted where you are typing when the key comes
+  up. A short tap starts a dictation that leaves the hands free, and a second tap ends it.
+- **Recognised on this computer.** Whisper runs on the main graphics card through Vulkan, so
+  nothing you say leaves the machine. The model loads when a dictation starts and leaves video
+  memory after five minutes without one. Without a discrete card it runs on the integrated one
+  or the processor, and the pill says so.
+- **Words as you speak them.** A pill at the bottom of the screen shows the words while they are
+  recognised, faded until two passes agree, with the elapsed time and a meter for the voice.
+  Kavverna's campfire burns at its left in the theme's colours, rising with the voice and
+  banking to embers while the words are worked out, and a caveman beside it moves his jaw as
+  you speak. A check finishes and pastes, a cross cancels, and the tray mark burns a small
+  flame for as long as a dictation runs.
+- **Pasting that works everywhere.** The text goes into whatever has focus, all at once through
+  the clipboard with `Shift+Insert`, so terminals take it as readily as editors and accented
+  letters arrive intact. What the clipboard held before is put back afterwards.
+- **It knows when to stop.** A hands-free dictation ends on its own after three, five or ten
+  seconds with neither voice nor new words, or never. A quiet click says the microphone is
+  ready and a falling pair says the take has ended. A muted microphone is refused with a
+  notice instead of recording silence.
+- **Spoken punctuation and your own words.** "Comma", "full stop", "new line" and "new
+  paragraph", and their Spanish equivalents, become the marks they name. A list of words in
+  Settings teaches Whisper the names it would otherwise mishear.
+- **Speech models managed in the app.** Settings lists the Whisper models with their sizes,
+  marks the one recommended for this graphics card, and downloads, switches and deletes them.
+  A download resumes where it stopped and is checked against its known checksum. Models
+  another Whisper application already downloaded are taken in without a second copy.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-dictation.png">
+    <img src="docs/assets/readme/light-dictation.png" width="519" alt="The dictation pill: a caveman by the campfire, the voice meter, the words so far with the newest still faded, the elapsed time, a check and a cross">
+  </picture>
+</p>
 
 ### Monitoring
 
@@ -199,10 +244,15 @@ not. See [CREDITS.md](CREDITS.md).
 
 ### The suite itself
 
-- **Every utility has its own switch**, grouped as the panel groups them. One switched off
-  disappears from the panel and from the settings, and stops running: its thread never starts.
-  Turning it back on restores what it was configured to do, since removing one never writes to
-  its own settings.
+- **Every utility has its own switch** in Settings, in the section for its page, and it takes
+  effect at once with no restart. Switched off, a utility's thread ends, its connections,
+  handles and readings go with it, and it hides from the panel. Dictation's card keeps a switch
+  of its own as well. With all three sound utilities
+  off Kavverna leaves the audio graph entirely; with both monitors off it lets go of the
+  graphics cards.
+- **Utilities can be removed altogether** from the Utilities list, which takes them out of the
+  panel and the settings. Putting one back restores what it was configured to do, since
+  removing it never writes to its own settings.
 - **Three themes, each designed whole.** Torch is the cavern Kavverna has always been; Tide
   floods it in blue-slate; Ember burns it down in red. Every one has a light and a dark
   variant, every text and surface pair was measured against WCAG AA before its values froze,
@@ -219,15 +269,21 @@ not. See [CREDITS.md](CREDITS.md).
 - **A tray menu that reaches the whole suite**, not just keep awake: mute every microphone, move
   to the next output, open the history.
 - **A shortcut for every utility worth reaching blind**: the panel, the clipboard, the shelf,
-  keep awake, mute every microphone, the next output. Registered through the desktop, so System
+  dictation, the shortcut guide, keep awake, mute every microphone, the next output. Registered through the desktop, so System
   Settings lists them beside every other shortcut and rebinding is done there.
-- **Settings are an index, not a scroll.** Ten groups, closed, each saying in a line what it
+- **Settings are an index, not a scroll.** Thirteen groups, closed, each saying in a line what it
   holds, and one open at a time, so the last setting is a tap away rather than a page of
   scrolling.
 - **Each utility says what it costs**: nothing at rest, reads on a timer, watches the
   clipboard. The label sits beside the switch, so the choice is made against a fact.
+- **Updates through pacman, off by default.** Switched on under Settings, Updates, a pacman
+  install asks GitHub at most once a day, or on Check now, whether a newer release exists,
+  downloads it and checks its signature against the key built into the app. Restart to update
+  installs it with one password prompt, never in the middle of a dictation. A new version that
+  does not start properly within a minute is rolled back and never offered again.
 - **`--selftest`** reports what the machine offers of everything Kavverna relies on, one line
-  each, so a report from an untested distribution arrives as data.
+  each, the graphics card dictation would use and its model included, so a report from an
+  untested distribution arrives as data.
 
 ### Energy and tools
 
@@ -235,7 +291,22 @@ not. See [CREDITS.md](CREDITS.md).
   extend while running, and a choice between holding off sleep alone or the displays as well.
   It talks to the power daemon, so it is honoured rather than hoped for.
 - **Move the pointer** to a random place at a random interval inside a range you choose, and
-  press a key as well or instead, for the idle watchers that only count the keyboard.
+  press a key as well or instead, for the idle watchers that only count the keyboard. It goes
+  through KWin's own fake input, so there is no daemon to run and no group to join.
+- **Quick toggles** in one row: dark mode, night light, lock, screens off and eject. Night
+  light turns warm at once even when it was never set up, and turning it off puts back the
+  settings it had. Eject unmounts and ejects every removable drive and says why when one
+  refuses.
+- **Every global shortcut on one screen.** `Meta+K` opens a guide listing every shortcut the
+  desktop knows, grouped by application with Kavverna first, with a search field. Escape
+  clears the search, then closes.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dark-guide.png">
+    <img src="docs/assets/readme/light-guide.png" width="760" alt="The shortcut guide: every global shortcut grouped by application in three columns, with a search field">
+  </picture>
+</p>
 
 ## Install
 
@@ -267,29 +338,38 @@ sudo pacman -U kavverna-x86_64.pkg.tar.zst
 
 That URL always points at the newest release, and `pacman` takes the version from inside the
 package rather than from the file name. Downloaded first rather than handed to `pacman` as a
-URL, because a remote file makes pacman look for a signature beside it and the package is not
-signed.
-
-To check it against the checksum published with it, which is what stands in for a signature:
+URL, because a remote file makes pacman look for a GPG signature beside it, and the package
+is signed with minisign instead. To check it against the key in
+[`packaging/kavverna.pub`](packaging/kavverna.pub):
 
 ```sh
-curl -LO https://github.com/novasvilla/kavverna/releases/latest/download/kavverna-x86_64.pkg.tar.zst.sha256
-sha256sum -c kavverna-x86_64.pkg.tar.zst.sha256
+curl -LO https://github.com/novasvilla/kavverna/releases/latest/download/kavverna-x86_64.pkg.tar.zst.minisig
+minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIKc+PfV5E+2fmP0Y3EDWVU
 ```
+
+A `.sha256` checksum is published beside it as well.
 
 `pacman` resolves the same dependencies the source build does, since both come from the same
 `PKGBUILD`. The trade is that this binary was linked against whatever Arch shipped on the day
 of the release rather than against what is on your machine now, which is why building it
 yourself is the recommended route.
 
+### Updates
+
+Either route above is a pacman install, and a pacman install can update itself once updates
+are switched on under Settings, Updates. They are off by default. The update is the release
+package, so a copy built with `makepkg` is replaced by the prebuilt one the first time it
+updates. A binary run from anywhere other than `/usr/bin` never updates itself.
+
 ### Anywhere else
 
 Building needs a Rust toolchain, `clang` (the Rust-to-Qt bridge reads C++ headers through
-libclang), `pkgconf`, and the development headers for Qt 6 Base, Qt 6 Declarative and
-PipeWire. Those are the Arch names; other distributions ship the same things with a `-dev`
-or `-devel` suffix. Running needs `layer-shell-qt` and `kirigami` beside the libraries the
-build linked, and on a Qt older than 6.10 also the separate Qt Wayland package, which has
-since moved into Qt Base.
+libclang), `pkgconf`, the development headers for Qt 6 Base, Qt 6 Declarative and PipeWire,
+and for dictation's whisper.cpp `cmake`, `vulkan-headers`, `spirv-headers` and `glslc` (from
+`shaderc`). Those are the Arch names; other distributions ship the same things with a `-dev`
+or `-devel` suffix. Running needs `layer-shell-qt`, `kirigami` and the Vulkan loader beside
+the libraries the build linked, `plasma-workspace` for the dark mode toggle, and on a Qt older
+than 6.10 also the separate Qt Wayland package, which has since moved into Qt Base.
 
 ```sh
 git clone https://github.com/novasvilla/kavverna
@@ -307,6 +387,8 @@ missing piece names itself instead of failing quietly.
 
 - KDE Plasma 6 on Wayland. Tested on CachyOS with Plasma 6.7 and Qt 6.11.
 - PipeWire for the mixer.
+- A Vulkan driver for dictation. A discrete graphics card makes it fast; without one it still
+  works, more slowly.
 
 Other distributions are not supported yet, which means untested rather than refused. Everything
 KDE specific is reached over D-Bus and QML imports rather than linked, so widening support is a
@@ -356,6 +438,7 @@ Being straight about this up front, because these limits are not going away:
 In roughly this order. Anything here is a good place to start if you want to help.
 
 - **Monitor alerts** for sustained load, heat, memory pressure or low storage.
+- **Transcribing an audio file** with the same speech models dictation uses.
 - **Pasting straight from the picker** into the application you were in, which needs synthetic
   input and is why it is not here yet.
 - **Text snippets**, expanded through the input method rather than by typing keystrokes, so it

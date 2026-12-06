@@ -44,3 +44,9 @@ The tag and `pkgver` are compared by the release workflow before anything is pub
 the built binary is asked its own version. The fourth number in a version is the CI run that
 built the binary, so it is never written down here: `KAVVERNA_BUILD` supplies it and a build
 made by hand reads zero.
+
+The release workflow signs every package with minisign, using the `MINISIGN_SECRET_KEY`
+repository secret, and checks each signature against `packaging/kavverna.pub` before anything
+is published. That public key is also built into the app, which refuses an update whose
+signature does not verify against it, so rotating the key means a release that carries the new
+one before any package signed with it.

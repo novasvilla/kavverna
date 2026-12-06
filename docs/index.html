@@ -64,6 +64,11 @@
   @media (max-width: 620px) { .shots img { width: 44%; } }
   /* Picture wraps the image without a box of its own, so the flex row would collapse it. */
   .shots picture { display: contents; }
+  .shots.wide { margin-bottom: 32px; }
+  .shots.wide img { width: 100%; max-width: 760px; }
+  .shots.wide img.pill { max-width: 519px; }
+  /* Shots of surfaces with their own rounded edge and shadow: a frame around them reads as a box. */
+  .shots img.bare { border: 0; border-radius: 0; box-shadow: none; }
   .themes { margin-top: 20px; }
   .caption {
     margin: 12px 0 0;
@@ -135,12 +140,20 @@
       <img src="assets/readme/light-agents.png" alt="AI agents: how much of each Claude Code and Codex window is used, and when it resets">
     </picture>
     <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-tools.png">
+      <img src="assets/readme/light-tools.png" alt="Tools: quick toggles, the dictation card with its model, language and silence, and the mouse jiggle">
+    </picture>
+    <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-clipboard.png">
       <img src="assets/readme/light-clipboard.png" alt="Clipboard history with search and quick paste shortcuts">
     </picture>
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-settings.png">
-      <img src="assets/readme/light-settings.png" alt="Settings, with every utility and its own switch">
+      <img src="assets/readme/light-settings.png" alt="Settings, an index of groups with one open at a time">
+    </picture>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-settings-dictation.png">
+      <img src="assets/readme/light-settings-dictation.png" alt="Settings, Dictation: speech models to download, use or delete, language, silence, sounds, words and graphics card">
     </picture>
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-shelf.png">
@@ -176,9 +189,14 @@
 
   <h3>The suite itself</h3>
   <ul>
-    <li><strong>Every utility has its own switch</strong>, grouped as the panel groups them. One
-    switched off disappears from the panel and from the settings, and stops running: its thread
-    never starts. Turning it back on restores what it was configured to do.</li>
+    <li><strong>Every utility has its own switch</strong> in Settings, in the section for its
+    page, and it takes effect at once with no restart. Switched off, a utility's thread ends,
+    what it held goes with it, and it hides from the panel. Dictation's card keeps a switch of
+    its own as well. With every sound utility off
+    Kavverna leaves the audio graph; with both monitors off it lets go of the graphics
+    cards.</li>
+    <li><strong>Utilities can be removed altogether</strong> from the Utilities list. Putting one
+    back restores what it was configured to do.</li>
     <li><strong>Three themes, each designed whole.</strong> Torch is the cavern it has always
     been; Tide floods it in blue-slate; Ember burns it down in red. Light and dark variants in
     all three, measured against WCAG AA, applied the moment one is picked.</li>
@@ -188,12 +206,18 @@
     <li><strong>A tray menu that reaches the whole suite</strong>, not just keep awake: mute
     every microphone, move to the next output, open the history, open the shelf.</li>
     <li><strong>A shortcut for every utility worth reaching blind</strong>: the panel, the
-    clipboard, the shelf, keep awake, mute every microphone, the next output. Registered
+    clipboard, the shelf, dictation, the shortcut guide, keep awake, mute every microphone, the
+    next output. Registered
     through the desktop, so System Settings lists them beside every other shortcut.</li>
-    <li><strong>Settings are an index, not a scroll.</strong> Ten groups, closed, each saying
+    <li><strong>Settings are an index, not a scroll.</strong> Thirteen groups, closed, each saying
     in a line what it holds, and one open at a time.</li>
     <li><strong>Each utility says what it costs</strong>: nothing at rest, reads on a timer,
     watches the clipboard. The label sits beside the switch.</li>
+    <li><strong>Updates through pacman, off by default.</strong> Switched on under Settings,
+    Updates, a pacman install asks GitHub at most once a day whether a newer release exists,
+    downloads it and checks its signature against the key built into the app. Restart to update
+    installs it with one password prompt, never mid-dictation, and a version that does not start
+    properly within a minute is rolled back.</li>
   </ul>
 
   <h3>Sound</h3>
@@ -216,6 +240,40 @@
     again whenever it is plugged back in.</li>
     <li><strong>Step through the outputs you choose</strong> from a shortcut or the tray.</li>
   </ul>
+
+  <h3>Dictation</h3>
+  <ul>
+    <li><strong>Hold <code>Meta+H</code> and speak</strong>, and the words are pasted where you
+    are typing when the key comes up. A short tap starts a hands-free dictation and a second tap
+    ends it.</li>
+    <li><strong>Recognised on this computer.</strong> Whisper runs on the main graphics card
+    through Vulkan, so nothing you say leaves the machine. The model leaves video memory after
+    five minutes without a dictation. Without a discrete card it runs on the integrated one or
+    the processor.</li>
+    <li><strong>Words as you speak them.</strong> A pill at the bottom of the screen shows the
+    words while they are recognised, faded until two passes agree. Kavverna's campfire burns at
+    its left in the theme's colours and rises with the voice, a caveman beside it moves his jaw
+    as you speak, and the tray mark burns a small flame while a dictation runs.</li>
+    <li><strong>Pasting that works everywhere.</strong> The text goes into whatever has focus
+    through the clipboard with <code>Shift+Insert</code>, so terminals take it as readily as
+    editors, and the clipboard's earlier content is put back afterwards.</li>
+    <li><strong>It knows when to stop.</strong> A hands-free dictation ends after three, five or
+    ten seconds of silence, or never. A quiet click says the microphone is ready and a falling
+    pair says the take has ended.</li>
+    <li><strong>Spoken punctuation and your own words.</strong> "Comma", "full stop", "new line"
+    and their Spanish equivalents become the marks they name, and a list of words teaches
+    Whisper the names it would otherwise mishear.</li>
+    <li><strong>Speech models managed in the app</strong>: listed with their sizes, the one
+    recommended for this graphics card marked, downloaded with resume and a checksum, switched
+    and deleted. Models another Whisper application already downloaded are taken in without a
+    second copy.</li>
+  </ul>
+  <div class="shots wide">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-dictation.png">
+      <img class="bare pill" src="assets/readme/light-dictation.png" alt="The dictation pill: a caveman by the campfire, the voice meter, the words so far with the newest still faded, the elapsed time, a check and a cross">
+    </picture>
+  </div>
 
   <h3>The shelf</h3>
   <ul>
@@ -253,6 +311,10 @@
     <li><strong>Compressed swap</strong> priced by what it really costs in RAM.</li>
     <li><strong>Both graphics cards</strong>, never summed: usage, temperature, power and VRAM,
     with the discrete one chosen by default.</li>
+    <li><strong>Network by interface</strong>, with upload and download rates and totals, and
+    <strong>local storage</strong> with free capacity and read and write rates.</li>
+    <li><strong>AI agents</strong>: how much of Claude Code's and Codex's allowance is used, and
+    OpenCode's token totals.</li>
   </ul>
 
   <h3>Clipboard</h3>
@@ -282,8 +344,21 @@
     and a choice between holding off sleep alone or the displays as well. It talks to the power
     daemon, so it is honoured rather than hoped for.</li>
     <li><strong>Move the pointer</strong> to a random place at a random interval, and press a key
-    as well or instead, for the idle watchers that only count the keyboard.</li>
+    as well or instead, for the idle watchers that only count the keyboard. It goes through
+    KWin's own fake input, with no daemon to run.</li>
+    <li><strong>Quick toggles</strong> in one row: dark mode, night light, lock, screens off and
+    eject. Night light turns warm at once even when it was never set up, and eject says why
+    when a drive refuses.</li>
+    <li><strong>Every global shortcut on one screen.</strong> <code>Meta+K</code> opens a guide
+    listing every shortcut the desktop knows, grouped by application with Kavverna first, with
+    a search field.</li>
   </ul>
+  <div class="shots wide">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark-guide.png">
+      <img class="bare" src="assets/readme/light-guide.png" alt="The shortcut guide: every global shortcut grouped by application in three columns, with a search field">
+    </picture>
+  </div>
 </section>
 
 <section class="wrap" id="install">
@@ -306,19 +381,29 @@ makepkg -si</pre>
 sudo pacman -U kavverna-x86_64.pkg.tar.zst</pre>
   <p>That URL always points at the newest release, and <code>pacman</code> takes the version
   from inside the package rather than from the file name. Downloaded first rather than handed to
-  <code>pacman</code> as a URL, because a remote file makes pacman look for a signature beside it
-  and the package is not signed. The checksum published alongside is what stands in for one:</p>
-<pre>curl -LO https://github.com/novasvilla/kavverna/releases/latest/download/kavverna-x86_64.pkg.tar.zst.sha256
-sha256sum -c kavverna-x86_64.pkg.tar.zst.sha256</pre>
+  <code>pacman</code> as a URL, because a remote file makes pacman look for a GPG signature
+  beside it, and the package is signed with minisign instead. To check it against the key in
+  <a href="https://github.com/novasvilla/kavverna/blob/main/packaging/kavverna.pub"><code>packaging/kavverna.pub</code></a>:</p>
+<pre>curl -LO https://github.com/novasvilla/kavverna/releases/latest/download/kavverna-x86_64.pkg.tar.zst.minisig
+minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIKc+PfV5E+2fmP0Y3EDWVU</pre>
   <p>It resolves the same dependencies the source build does, since both come from the same
   <code>PKGBUILD</code>. The trade is that this binary was linked against whatever Arch shipped
   on the day of the release rather than against what is on your machine now.</p>
 
+  <h3>Updates</h3>
+  <p>Either route above is a pacman install, and a pacman install can update itself once updates
+  are switched on under Settings, Updates. They are off by default. The update is the release
+  package, so a copy built with <code>makepkg</code> is replaced by the prebuilt one the first
+  time it updates. A binary run from anywhere other than <code>/usr/bin</code> never updates
+  itself.</p>
+
   <h3>Anywhere else</h3>
-  <p>Building needs a Rust toolchain, <code>clang</code>, <code>pkgconf</code>, and the
-  development headers for Qt 6 Base, Qt 6 Declarative and PipeWire; running needs
-  <code>layer-shell-qt</code> and <code>kirigami</code>. Other distributions ship the same
-  things with a <code>-dev</code> or <code>-devel</code> suffix.</p>
+  <p>Building needs a Rust toolchain, <code>clang</code>, <code>pkgconf</code>, the development
+  headers for Qt 6 Base, Qt 6 Declarative and PipeWire, and for dictation <code>cmake</code>,
+  the Vulkan and SPIR-V headers and <code>glslc</code>. Running needs
+  <code>layer-shell-qt</code>, <code>kirigami</code>, the Vulkan loader and
+  <code>plasma-workspace</code>. Other distributions ship the same things with a
+  <code>-dev</code> or <code>-devel</code> suffix.</p>
 <pre>cargo build --release
 ./target/release/kavverna-shell</pre>
   <p><code>kavverna-shell --selftest</code> prints one line per thing the machine must offer,
@@ -354,9 +439,10 @@ sha256sum -c kavverna-x86_64.pkg.tar.zst.sha256</pre>
   <h2>What is next</h2>
   <p>In roughly this order. Anything here is a good place to start if you want to help.</p>
   <ul>
-    <li><strong>Network and disk</strong> in the monitor.</li>
-    <li><strong>Quick toggles</strong>: dark mode, lock, screens off, night colour, eject
-    removable disks. Nearly all one call each, and the tools page has room.</li>
+    <li><strong>Monitor alerts</strong> for sustained load, heat, memory pressure or low
+    storage.</li>
+    <li><strong>Transcribing an audio file</strong> with the same speech models dictation
+    uses.</li>
     <li><strong>Pasting straight from the picker</strong> into the application you were in,
     which needs synthetic input and is why it is not here yet.</li>
     <li><strong>Text snippets</strong>, expanded through the input method so they need no
@@ -366,9 +452,6 @@ sha256sum -c kavverna-x86_64.pkg.tar.zst.sha256</pre>
     everyone already uses.</li>
     <li><strong>A second history for the middle-click selection</strong>, which macOS has no
     concept of.</li>
-    <li><strong>A shortcut guide</strong>, showing what is bound across the whole session and
-    where two things collide. KGlobalAccel knows every global shortcut, which is more than the
-    desktop surfaces anywhere today.</li>
     <li><strong>Fan control</strong>, last, with its own privileged daemon and a thermal
     watchdog.</li>
   </ul>
