@@ -149,7 +149,7 @@ Item {
                         transform: Rotation {
                             origin.x: 12.2
                             origin.y: 13
-                            angle: 28 * caveman.voice
+                            angle: 40 * Math.min(1, caveman.voice * 2)
                         }
                     }
                 }

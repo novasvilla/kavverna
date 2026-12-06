@@ -27,8 +27,8 @@ impl Chime {
     /// Done falls in two notes, so the two are told apart without looking.
     pub fn samples(self) -> Vec<f32> {
         match self {
-            Self::Ready => tone(1319.0, 0.035, 0.08),
-            Self::Done => [tone(1175.0, 0.035, 0.18), tone(784.0, 0.06, 0.18)].concat(),
+            Self::Ready => tone(1319.0, 0.035, 0.16),
+            Self::Done => [tone(1175.0, 0.035, 0.35), tone(784.0, 0.06, 0.35)].concat(),
         }
     }
 
@@ -191,7 +191,7 @@ mod tests {
             assert!(chime.length() <= Duration::from_millis(100), "{chime:?} runs long");
             assert!(chime.length() >= Duration::from_millis(30), "{chime:?} is too short to hear");
             let loudest = peak(&chime.samples());
-            assert!((0.03..=0.25).contains(&loudest), "{chime:?} peaks at {loudest}");
+            assert!((0.03..=0.4).contains(&loudest), "{chime:?} peaks at {loudest}");
         }
     }
 
