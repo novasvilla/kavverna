@@ -1,7 +1,7 @@
 use crate::command::{self, Command};
 use crate::switch::Running;
 use crate::tray::{self, StatusIcon};
-use crate::{awake_state, jiggle_state, panel, settings};
+use crate::{awake_state, awake_view, jiggle_state, jiggle_view, panel, settings};
 use feature_catalog::Feature;
 use keep_awake::{Activity, Hold, KeepAwake, Keystroke, MouseJiggle};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,7 +38,8 @@ fn stop() {
     awake_state::set_hold(false, None);
     jiggle_state::set(jiggle_state::JiggleState::default());
     if panel::is_open() {
-        panel::publish_awake(false, None);
+        awake_view::publish(false, None);
+        jiggle_view::publish(jiggle_state::JiggleState::default());
     }
     tray::show_status(StatusIcon::default());
 }
@@ -200,7 +201,8 @@ fn run(wants: AwakeWants, commands: Receiver<Command>) {
         if panel::is_open() {
             let now = PanelShows::of(active, remaining, jiggling);
             if panel_shows != Some(now) {
-                panel::publish_awake(active, remaining);
+                awake_view::publish(active, remaining);
+                jiggle_view::publish(jiggling);
                 panel_shows = Some(now);
             }
         } else {

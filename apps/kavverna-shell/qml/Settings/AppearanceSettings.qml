@@ -6,7 +6,7 @@ import "../Shared"
 Section {
     id: section
 
-    required property var hub
+    required property var themeChoice
     required property var shows
 
     title: "APPEARANCE"
@@ -38,7 +38,7 @@ Section {
             delegate: Pressable {
                 id: themeRow
                 required property var modelData
-                readonly property bool current: section.hub.theme_name === modelData.id
+                readonly property bool current: section.themeChoice.theme_name === modelData.id
                 readonly property var shade:
                     section.theme.palettes[modelData.id][section.theme.dark ? "dark" : "light"]
 
@@ -51,7 +51,7 @@ Section {
                 Accessible.checked: themeRow.current
                 Accessible.description: modelData.line
 
-                onClicked: section.hub.choose_theme(themeRow.modelData.id)
+                onClicked: section.themeChoice.choose_theme(themeRow.modelData.id)
 
                 contentItem: RowLayout {
                     spacing: section.theme.gapSnug
@@ -138,7 +138,7 @@ Section {
             { label: "Dark", value: 1 },
             { label: "Light", value: 2 }
         ]
-        current: section.hub.appearance
-        onPicked: (value) => section.hub.choose_appearance(value)
+        current: section.themeChoice.appearance
+        onPicked: (value) => section.themeChoice.choose_appearance(value)
     }
 }

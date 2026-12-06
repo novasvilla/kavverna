@@ -7,7 +7,7 @@ ColumnLayout {
     id: section
 
     required property var theme
-    required property var hub
+    required property var keepAwake
     required property var shows
 
     Layout.fillWidth: true
@@ -27,7 +27,7 @@ ColumnLayout {
             spacing: section.theme.gap
 
             Bolt {
-                color: section.hub.awake ? section.theme.accent : section.theme.secondaryText
+                color: section.keepAwake.awake ? section.theme.accent : section.theme.secondaryText
             }
 
             ColumnLayout {
@@ -43,7 +43,7 @@ ColumnLayout {
 
                 Label {
                     Layout.fillWidth: true
-                    text: section.hub.awake_summary
+                    text: section.keepAwake.awake_summary
                     font.pixelSize: section.theme.textBody
                     color: section.theme.secondaryText
                     elide: Text.ElideRight
@@ -53,8 +53,8 @@ ColumnLayout {
             Toggle {
                 theme: section.theme
                 text: "Keep awake"
-                on: section.hub.awake
-                onSwitched: section.hub.toggle_awake()
+                on: section.keepAwake.awake
+                onSwitched: section.keepAwake.toggle_awake()
             }
         }
 
@@ -78,15 +78,15 @@ ColumnLayout {
                     theme: section.theme
                     Layout.fillWidth: true
                     text: modelData.label
-                    active: section.hub.awake && section.hub.hold_preset === modelData.minutes
-                    onClicked: section.hub.keep_awake_minutes(modelData.minutes)
+                    active: section.keepAwake.awake && section.keepAwake.hold_preset === modelData.minutes
+                    onClicked: section.keepAwake.keep_awake_minutes(modelData.minutes)
                 }
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            visible: section.hub.timed
+            visible: section.keepAwake.timed
             spacing: section.theme.gapSnug
 
             Label {
@@ -109,7 +109,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     compact: true
                     text: modelData.label
-                    onClicked: section.hub.extend_minutes(modelData.minutes)
+                    onClicked: section.keepAwake.extend_minutes(modelData.minutes)
                 }
             }
         }
@@ -120,8 +120,8 @@ ColumnLayout {
             theme: section.theme
             title: "Let displays sleep"
             detail: "Screens still turn off while the system stays up."
-            on: section.hub.allow_display_sleep
-            onToggled: (value) => section.hub.choose_display_sleep(value)
+            on: section.keepAwake.allow_display_sleep
+            onToggled: (value) => section.keepAwake.choose_display_sleep(value)
         }
     }
 }

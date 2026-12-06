@@ -44,15 +44,18 @@ mod tests {
             found,
             [
                 "agent_usage_view.rs",
+                "awake_view.rs",
                 "clipboard_view.rs",
                 "dictation_view.rs",
                 "features_view.rs",
                 "guide_view.rs",
+                "jiggle_view.rs",
                 "mixer_view.rs",
                 "panel.rs",
                 "process_view.rs",
                 "quick_toggles_view.rs",
                 "shelf_view.rs",
+                "theme_view.rs",
                 "updates_view.rs",
                 "vitals_view.rs",
             ]

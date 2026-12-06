@@ -12,6 +12,7 @@ mod apply_update;
 mod auto_clear;
 mod awake_loop;
 mod awake_state;
+mod awake_view;
 #[cfg(test)]
 #[path = "../bridges.rs"]
 mod bridges;
@@ -25,6 +26,7 @@ mod features_view;
 mod guide_state;
 mod guide_view;
 mod jiggle_state;
+mod jiggle_view;
 mod launch_at_login;
 mod mixer_state;
 mod mixer_view;
@@ -43,6 +45,7 @@ mod shelf_state;
 mod shelf_view;
 mod shortcuts;
 mod switch;
+mod theme_view;
 mod tray;
 mod updates_state;
 mod updates_view;

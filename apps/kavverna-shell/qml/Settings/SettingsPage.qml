@@ -7,6 +7,9 @@ ColumnLayout {
 
     required property var theme
     required property var hub
+    required property var keepAwake
+    required property var jiggle
+    required property var themeChoice
     required property var clipboard
     required property var features
     required property var mixer
@@ -42,7 +45,7 @@ ColumnLayout {
 
     AppearanceSettings {
         theme: page.theme
-        hub: page.hub
+        themeChoice: page.themeChoice
         shows: page.shows
         open: page.openSection === "APPEARANCE"
         onToggled: page.openSection = open ? "" : "APPEARANCE"
@@ -104,7 +107,7 @@ ColumnLayout {
     EnergySettings {
         theme: page.theme
         features: page.features
-        hub: page.hub
+        keepAwake: page.keepAwake
         shows: page.shows
         switchedOn: page.switchedOn
         open: page.openSection === "ENERGY"
@@ -113,7 +116,7 @@ ColumnLayout {
 
     ToolsSettings {
         theme: page.theme
-        hub: page.hub
+        jiggle: page.jiggle
         features: page.features
         shows: page.shows
         switchedOn: page.switchedOn
@@ -124,6 +127,7 @@ ColumnLayout {
     StartupSettings {
         theme: page.theme
         hub: page.hub
+        keepAwake: page.keepAwake
         open: page.openSection === "STARTUP"
         onToggled: page.openSection = open ? "" : "STARTUP"
     }

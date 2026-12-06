@@ -7,6 +7,7 @@ Section {
     id: section
 
     required property var hub
+    required property var keepAwake
 
     title: "STARTUP"
     detail: "Starting with the session, restoring a hold"
@@ -24,7 +25,7 @@ Section {
         theme: section.theme
         title: "Restore keep awake on start"
         detail: "Puts back the hold that was running when Kavverna last closed, minus the time that passed."
-        on: section.hub.restore_on_start
-        onToggled: (value) => section.hub.choose_restore_on_start(value)
+        on: section.keepAwake.restore_on_start
+        onToggled: (value) => section.keepAwake.choose_restore_on_start(value)
     }
 }

@@ -5,9 +5,10 @@ use crate::awake_loop::{self, AwakeWants};
 use crate::switch::Switch;
 use crate::vitals_state::Sampled;
 use crate::{
-    agent_usage_state, auto_clear, clipboard_state, clipboard_view, dictation_state,
-    dictation_view, guide_state, mixer_state, mixer_view, process_state, quick_toggles_state,
-    settings, shelf_state, shortcuts, tray, updates_state, vitals_state, vitals_view,
+    agent_usage_state, auto_clear, awake_state, awake_view, clipboard_state, clipboard_view,
+    dictation_state, dictation_view, guide_state, jiggle_state, jiggle_view, mixer_state,
+    mixer_view, process_state, quick_toggles_state, settings, shelf_state, shortcuts, tray,
+    updates_state, vitals_state, vitals_view,
 };
 use feature_catalog::Feature;
 use preferences::Preferences;
@@ -127,6 +128,9 @@ pub fn come_back() -> bool {
 
 /// What the utilities held back while the panel was hidden, pushed in as it shows.
 pub fn publish_on_open() {
+    let held = awake_state::get();
+    awake_view::publish(held.active, held.remaining);
+    jiggle_view::publish(jiggle_state::get());
     mixer_view::publish();
     vitals_view::publish();
     vitals_state::wake();

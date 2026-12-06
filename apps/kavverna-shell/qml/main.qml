@@ -83,7 +83,7 @@ Window {
             return root.shows(id) && clipboard.enabled
         }
         if (id === "mouse-jiggle") {
-            return root.shows(id) && hub.mouse_jiggle
+            return root.shows(id) && jiggle.mouse_jiggle
         }
         return root.switchedInSettings.includes(id) ? root.switchedOn(id) : root.shows(id)
     }
@@ -238,16 +238,32 @@ Window {
     // utility: removed, the torch applies and the stored choice waits.
     Theme {
         id: theme
-        dark: hub.appearance === 0 ? Application.styleHints.colorScheme !== Qt.Light
-                                   : hub.appearance === 1
-        name: root.shows("themes") ? hub.theme_name : "torch"
+        dark: themeChoice.appearance === 0 ? Application.styleHints.colorScheme !== Qt.Light
+                                           : themeChoice.appearance === 1
+        name: root.shows("themes") ? themeChoice.theme_name : "torch"
+    }
+
+    ThemeView {
+        id: themeChoice
     }
 
     KavvernaPanel {
         id: hub
-        onMouse_jiggleChanged: features.refresh()
         Component.onCompleted: {
             root.reportScreens()
+            attach()
+        }
+    }
+
+    AwakeView {
+        id: keepAwake
+        Component.onCompleted: attach()
+    }
+
+    JiggleView {
+        id: jiggle
+        onMouse_jiggleChanged: features.refresh()
+        Component.onCompleted: {
             report_screen(Screen.desktopAvailableWidth, Screen.desktopAvailableHeight)
             attach()
         }
@@ -569,7 +585,7 @@ Window {
                         implicitWidth: pill.implicitWidth + 18
                         implicitHeight: 21
                         radius: theme.radius
-                        color: hub.awake ? theme.glow : theme.sunken
+                        color: keepAwake.awake ? theme.glow : theme.sunken
 
                         RowLayout {
                             id: pill
@@ -580,14 +596,14 @@ Window {
                                 implicitWidth: 7
                                 implicitHeight: 7
                                 radius: 4
-                                color: hub.awake ? theme.warm : theme.secondaryText
+                                color: keepAwake.awake ? theme.warm : theme.secondaryText
                             }
 
                             Label {
-                                text: hub.awake_summary
+                                text: keepAwake.awake_summary
                                 font.pixelSize: theme.textBody
                                 font.bold: true
-                                color: hub.awake ? theme.warm : theme.secondaryText
+                                color: keepAwake.awake ? theme.warm : theme.secondaryText
                             }
                         }
                     }
@@ -753,7 +769,7 @@ Window {
                 EnergySection {
                     theme: theme
                     shows: root.onPage
-                    hub: hub
+                    keepAwake: keepAwake
                     visible: !hub.showing_settings && root.page === root.energyPage
                              && root.pageShown(root.energyPage)
                 }
@@ -795,6 +811,7 @@ Window {
                     theme: theme
                     shows: root.onPage
                     hub: hub
+                    jiggle: jiggle
                     dictation: dictation
                     toggles: quickToggles
                     visible: !hub.showing_settings && root.page === root.toolsPage
@@ -813,6 +830,9 @@ Window {
                     id: settingsPage
                     theme: theme
                     hub: hub
+                    keepAwake: keepAwake
+                    jiggle: jiggle
+                    themeChoice: themeChoice
                     clipboard: clipboard
                     features: features
                     mixer: mixer

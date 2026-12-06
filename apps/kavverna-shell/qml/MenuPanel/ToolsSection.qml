@@ -9,6 +9,7 @@ ColumnLayout {
 
     required property var theme
     required property var hub
+    required property var jiggle
     required property var dictation
     required property var toggles
     required property var shows
@@ -60,8 +61,8 @@ ColumnLayout {
                 implicitWidth: section.theme.iconLarge
                 implicitHeight: section.theme.iconLarge
                 isMask: true
-                color: section.hub.mouse_jiggle ? section.theme.accent
-                                                : section.theme.secondaryText
+                color: section.jiggle.mouse_jiggle ? section.theme.accent
+                                                   : section.theme.secondaryText
             }
 
             ColumnLayout {
@@ -77,12 +78,12 @@ ColumnLayout {
 
                 Label {
                     Layout.fillWidth: true
-                    text: section.hub.jiggle_available
-                          ? section.hub.jiggle_status
+                    text: section.jiggle.jiggle_available
+                          ? section.jiggle.jiggle_status
                           : "Needs KWin fake input"
                     font.pixelSize: section.theme.textBody
-                    color: section.hub.mouse_jiggle ? section.theme.accent
-                                                    : section.theme.secondaryText
+                    color: section.jiggle.mouse_jiggle ? section.theme.accent
+                                                       : section.theme.secondaryText
                     elide: Text.ElideRight
                 }
             }
@@ -100,9 +101,9 @@ ColumnLayout {
         PillButton {
             theme: section.theme
             Layout.fillWidth: true
-            enabled: section.hub.jiggle_available
+            enabled: section.jiggle.jiggle_available
             text: "Nudge now"
-            onClicked: section.hub.nudge_now()
+            onClicked: section.jiggle.nudge_now()
         }
 
         // The timing and what a nudge does are set once and left, so they live in Settings

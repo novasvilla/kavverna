@@ -1,12 +1,10 @@
-use crate::command::{self, Command};
 use crate::panel_anchor::{self, Placement};
 use crate::{launch_at_login, settings};
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::Threading;
 use cxx_qt_lib::{QString, QStringList};
-use keep_awake::{Hold, format_duration};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -23,23 +21,6 @@ pub mod qobject {
         #[qproperty(bool, panel_open)]
         #[qproperty(bool, showing_settings)]
         #[qproperty(i32, page)]
-        #[qproperty(bool, awake)]
-        #[qproperty(QString, awake_summary)]
-        #[qproperty(bool, allow_display_sleep)]
-        #[qproperty(bool, restore_on_start)]
-        #[qproperty(bool, mouse_jiggle)]
-        #[qproperty(i32, jiggle_shortest)]
-        #[qproperty(i32, jiggle_longest)]
-        #[qproperty(i32, jiggle_activity)]
-        #[qproperty(i32, jiggle_keystroke)]
-        #[qproperty(i32, default_minutes)]
-        #[qproperty(bool, middle_click_toggle)]
-        #[qproperty(bool, timed)]
-        #[qproperty(i32, hold_preset)]
-        #[qproperty(bool, jiggle_available)]
-        #[qproperty(QString, jiggle_status)]
-        #[qproperty(i32, appearance)]
-        #[qproperty(QString, theme_name)]
         #[qproperty(bool, launch_at_login)]
         #[qproperty(QString, settings_path)]
         #[qproperty(QString, version)]
@@ -73,38 +54,6 @@ pub mod qobject {
         fn dismiss(self: Pin<&mut KavvernaPanel>);
         #[qinvokable]
         fn show_settings(self: Pin<&mut KavvernaPanel>, showing: bool);
-        #[qinvokable]
-        fn toggle_awake(self: Pin<&mut KavvernaPanel>);
-        #[qinvokable]
-        fn keep_awake_minutes(self: Pin<&mut KavvernaPanel>, minutes: i32);
-        #[qinvokable]
-        fn choose_display_sleep(self: Pin<&mut KavvernaPanel>, allow: bool);
-        #[qinvokable]
-        fn choose_restore_on_start(self: Pin<&mut KavvernaPanel>, restore: bool);
-        #[qinvokable]
-        fn choose_mouse_jiggle(self: Pin<&mut KavvernaPanel>, jiggle: bool);
-        #[qinvokable]
-        fn choose_jiggle_shortest(self: Pin<&mut KavvernaPanel>, minutes: i32);
-        #[qinvokable]
-        fn choose_jiggle_longest(self: Pin<&mut KavvernaPanel>, minutes: i32);
-        #[qinvokable]
-        fn report_screen(self: Pin<&mut KavvernaPanel>, width: i32, height: i32);
-        #[qinvokable]
-        fn choose_jiggle_activity(self: Pin<&mut KavvernaPanel>, activity: i32);
-        #[qinvokable]
-        fn choose_jiggle_keystroke(self: Pin<&mut KavvernaPanel>, keystroke: i32);
-        #[qinvokable]
-        fn choose_default_minutes(self: Pin<&mut KavvernaPanel>, minutes: i32);
-        #[qinvokable]
-        fn choose_appearance(self: Pin<&mut KavvernaPanel>, appearance: i32);
-        #[qinvokable]
-        fn choose_theme(self: Pin<&mut KavvernaPanel>, name: &QString);
-        #[qinvokable]
-        fn choose_middle_click_toggle(self: Pin<&mut KavvernaPanel>, toggle: bool);
-        #[qinvokable]
-        fn extend_minutes(self: Pin<&mut KavvernaPanel>, minutes: i32);
-        #[qinvokable]
-        fn nudge_now(self: Pin<&mut KavvernaPanel>);
         #[qinvokable]
         fn choose_launch_at_login(self: Pin<&mut KavvernaPanel>, launch: bool);
         #[qinvokable]
@@ -173,11 +122,7 @@ fn shown_or_hidden(panel: Pin<&mut qobject::KavvernaPanel>) {
     if !open {
         return;
     }
-    let _ = panel.qt_thread().queue(|mut panel| {
-        let held = crate::awake_state::get();
-        panel.as_mut().apply(held.active, held.remaining);
-        crate::utilities::publish_on_open();
-    });
+    let _ = panel.qt_thread().queue(|_| crate::utilities::publish_on_open());
 }
 
 pub(crate) fn screens() -> Vec<panel_anchor::Screen> {
@@ -210,29 +155,6 @@ pub struct KavvernaPanelRust {
     panel_open: bool,
     showing_settings: bool,
     page: i32,
-    awake: bool,
-    awake_summary: QString,
-    allow_display_sleep: bool,
-    restore_on_start: bool,
-    mouse_jiggle: bool,
-    jiggle_shortest: i32,
-    jiggle_longest: i32,
-    jiggle_activity: i32,
-    jiggle_keystroke: i32,
-    default_minutes: i32,
-    middle_click_toggle: bool,
-    timed: bool,
-    /// The panel preset the running hold was started from, in minutes, or 0 when it came
-    /// from anywhere else or has since been extended. Only the panel knows which button was
-    /// pressed; a remaining time cannot say, since every hold counts down past the others.
-    hold_preset: i32,
-    /// When that preset was pressed and how long it asked for, so a published hold can be
-    /// recognised as the preset's own by where it ends.
-    preset_started: Option<(Instant, Duration)>,
-    jiggle_available: bool,
-    jiggle_status: QString,
-    appearance: i32,
-    theme_name: QString,
     launch_at_login: bool,
     settings_path: QString,
     version: QString,
@@ -260,56 +182,10 @@ pub struct KavvernaPanelRust {
 
 impl Default for KavvernaPanelRust {
     fn default() -> Self {
-        let allow_display_sleep =
-            settings::bool_at(settings::ALLOW_DISPLAY_SLEEP, settings::ALLOW_DISPLAY_SLEEP_DEFAULT);
-        let restore_on_start =
-            settings::bool_at(settings::RESTORE_ON_START, settings::RESTORE_ON_START_DEFAULT);
         Self {
             panel_open: false,
             showing_settings: false,
             page: 0,
-            awake: false,
-            awake_summary: QString::from("Sleep allowed"),
-            allow_display_sleep,
-            restore_on_start,
-            mouse_jiggle: settings::bool_at(settings::MOUSE_JIGGLE, settings::MOUSE_JIGGLE_DEFAULT),
-            jiggle_shortest: as_i32(
-                settings::integer_at(settings::JIGGLE_SHORTEST, settings::JIGGLE_SHORTEST_DEFAULT),
-                2,
-            ),
-            jiggle_longest: as_i32(
-                settings::integer_at(settings::JIGGLE_LONGEST, settings::JIGGLE_LONGEST_DEFAULT),
-                7,
-            ),
-            jiggle_activity: as_i32(
-                settings::integer_at(settings::JIGGLE_ACTIVITY, settings::JIGGLE_ACTIVITY_DEFAULT),
-                0,
-            ),
-            jiggle_keystroke: as_i32(
-                settings::integer_at(
-                    settings::JIGGLE_KEYSTROKE,
-                    settings::JIGGLE_KEYSTROKE_DEFAULT,
-                ),
-                0,
-            ),
-            default_minutes: as_i32(
-                settings::integer_at(settings::DEFAULT_MINUTES, settings::DEFAULT_MINUTES_DEFAULT),
-                0,
-            ),
-            middle_click_toggle: settings::bool_at(
-                settings::MIDDLE_CLICK_TOGGLE,
-                settings::MIDDLE_CLICK_TOGGLE_DEFAULT,
-            ),
-            timed: false,
-            hold_preset: 0,
-            preset_started: None,
-            jiggle_available: keep_awake::MouseJiggle::is_available(),
-            jiggle_status: QString::from("Off"),
-            appearance: as_i32(
-                settings::integer_at(settings::APPEARANCE, settings::APPEARANCE_DEFAULT),
-                0,
-            ),
-            theme_name: QString::from(&settings::text_at(settings::THEME, settings::THEME_DEFAULT)),
             launch_at_login: launch_at_login::is_enabled(),
             settings_path: QString::from(&settings_location()),
             version: QString::from(&crate::remote::version()),
@@ -405,34 +281,6 @@ fn settings_location() -> String {
         .unwrap_or_else(|| "not available".into())
 }
 
-fn describe_jiggle(state: crate::jiggle_state::JiggleState) -> String {
-    if !state.running {
-        return "Off".into();
-    }
-
-    let waiting = state.waiting_seconds / 60;
-    match state.seconds_until_next {
-        Some(seconds) if seconds >= 60 => {
-            format!(
-                "Next in {}m {:02}s of {waiting}m  ·  {} so far",
-                seconds / 60,
-                seconds % 60,
-                state.nudges
-            )
-        }
-        Some(seconds) => format!("Next in {seconds}s of {waiting}m  ·  {} so far", state.nudges),
-        None => "Starting".into(),
-    }
-}
-
-fn summarise(active: bool, remaining: Option<Duration>) -> String {
-    match (active, remaining) {
-        (false, _) => "Sleep allowed".into(),
-        (true, Some(left)) => format!("Awake for {}", format_duration(left)),
-        (true, None) => "Awake until switched off".into(),
-    }
-}
-
 impl qobject::KavvernaPanel {
     fn attach(mut self: Pin<&mut Self>) {
         // Before anything below can open the panel, so that opening is seen too.
@@ -498,107 +346,6 @@ impl qobject::KavvernaPanel {
 
     fn show_settings(mut self: Pin<&mut Self>, showing: bool) {
         self.as_mut().set_showing_settings(showing);
-    }
-
-    /// Switching a hold on starts the default duration, which lights its preset when there is
-    /// one; switching it off clears the preset when the release is published.
-    fn toggle_awake(mut self: Pin<&mut Self>) {
-        if !*self.awake() {
-            let minutes = *self.default_minutes();
-            self.as_mut().choose_preset(minutes);
-        }
-        crate::awake_state::toggle();
-    }
-
-    fn keep_awake_minutes(mut self: Pin<&mut Self>, minutes: i32) {
-        self.as_mut().choose_preset(minutes);
-        let seconds = u64::try_from(minutes).unwrap_or(0).saturating_mul(60);
-        command::send(Command::Engage(Hold::For(Duration::from_secs(seconds)), settings::scope()));
-    }
-
-    fn choose_display_sleep(mut self: Pin<&mut Self>, allow: bool) {
-        settings::put_bool(settings::ALLOW_DISPLAY_SLEEP, allow);
-        self.as_mut().set_allow_display_sleep(allow);
-
-        if *self.awake() {
-            let hold = crate::awake_state::get().remaining.map_or(Hold::Indefinite, Hold::For);
-            command::send(Command::Engage(hold, settings::scope()));
-        }
-    }
-
-    fn choose_restore_on_start(mut self: Pin<&mut Self>, restore: bool) {
-        settings::put_bool(settings::RESTORE_ON_START, restore);
-        self.as_mut().set_restore_on_start(restore);
-    }
-
-    fn choose_mouse_jiggle(mut self: Pin<&mut Self>, jiggle: bool) {
-        settings::put_bool(settings::MOUSE_JIGGLE, jiggle);
-        self.as_mut().set_mouse_jiggle(jiggle);
-    }
-
-    /// The two ends are kept apart, since a range that collapses gives a fixed rhythm again.
-    fn choose_jiggle_shortest(mut self: Pin<&mut Self>, minutes: i32) {
-        settings::put_integer(settings::JIGGLE_SHORTEST, i64::from(minutes));
-        self.as_mut().set_jiggle_shortest(minutes);
-
-        if *self.jiggle_longest() < minutes {
-            self.as_mut().choose_jiggle_longest(minutes);
-        }
-    }
-
-    fn choose_jiggle_longest(mut self: Pin<&mut Self>, minutes: i32) {
-        settings::put_integer(settings::JIGGLE_LONGEST, i64::from(minutes));
-        self.as_mut().set_jiggle_longest(minutes);
-
-        if *self.jiggle_shortest() > minutes {
-            settings::put_integer(settings::JIGGLE_SHORTEST, i64::from(minutes));
-            self.as_mut().set_jiggle_shortest(minutes);
-        }
-    }
-
-    fn choose_appearance(mut self: Pin<&mut Self>, appearance: i32) {
-        settings::put_integer(settings::APPEARANCE, i64::from(appearance));
-        self.as_mut().set_appearance(appearance);
-    }
-
-    fn choose_theme(mut self: Pin<&mut Self>, name: &QString) {
-        let name = name.to_string();
-        settings::put_text(settings::THEME, &name);
-        self.as_mut().set_theme_name(QString::from(&name));
-    }
-
-    fn choose_jiggle_activity(mut self: Pin<&mut Self>, activity: i32) {
-        settings::put_integer(settings::JIGGLE_ACTIVITY, i64::from(activity));
-        self.as_mut().set_jiggle_activity(activity);
-    }
-
-    fn choose_jiggle_keystroke(mut self: Pin<&mut Self>, keystroke: i32) {
-        settings::put_integer(settings::JIGGLE_KEYSTROKE, i64::from(keystroke));
-        self.as_mut().set_jiggle_keystroke(keystroke);
-    }
-
-    fn report_screen(self: Pin<&mut Self>, width: i32, height: i32) {
-        crate::jiggle_state::set_screen(width, height);
-    }
-
-    fn choose_default_minutes(mut self: Pin<&mut Self>, minutes: i32) {
-        settings::put_integer(settings::DEFAULT_MINUTES, i64::from(minutes));
-        self.as_mut().set_default_minutes(minutes);
-    }
-
-    fn choose_middle_click_toggle(mut self: Pin<&mut Self>, toggle: bool) {
-        settings::put_bool(settings::MIDDLE_CLICK_TOGGLE, toggle);
-        self.as_mut().set_middle_click_toggle(toggle);
-    }
-
-    fn nudge_now(self: Pin<&mut Self>) {
-        command::send(Command::NudgeNow);
-    }
-
-    fn extend_minutes(mut self: Pin<&mut Self>, minutes: i32) {
-        self.as_mut().choose_preset(0);
-        let seconds = u64::try_from(minutes).unwrap_or(0).saturating_mul(60);
-        command::send(Command::Extend(Duration::from_secs(seconds)));
     }
 
     /// Arrives at startup and again whenever a screen joins, leaves or changes shape. A panel
@@ -796,14 +543,6 @@ impl qobject::KavvernaPanel {
         apply_placement(&mut self, pinned, &name);
     }
 
-    /// Lights the preset that started the hold, or none for 0. Nothing is sent from here: the
-    /// caller starts or changes the hold itself.
-    fn choose_preset(mut self: Pin<&mut Self>, minutes: i32) {
-        let length = Duration::from_secs(u64::try_from(minutes).unwrap_or(0).saturating_mul(60));
-        self.as_mut().rust_mut().preset_started = (minutes > 0).then(|| (Instant::now(), length));
-        self.as_mut().set_hold_preset(minutes.max(0));
-    }
-
     fn choose_launch_at_login(mut self: Pin<&mut Self>, launch: bool) {
         match launch_at_login::set(launch) {
             Ok(()) => self.as_mut().set_launch_at_login(launch_at_login::is_enabled()),
@@ -812,17 +551,6 @@ impl qobject::KavvernaPanel {
                 self.as_mut().set_launch_at_login(launch_at_login::is_enabled());
             }
         }
-    }
-
-    fn apply(mut self: Pin<&mut Self>, active: bool, remaining: Option<Duration>) {
-        let jiggle = crate::jiggle_state::get();
-        self.as_mut().set_jiggle_status(QString::from(&describe_jiggle(jiggle)));
-        self.as_mut().set_awake(active);
-        self.as_mut().set_timed(active && remaining.is_some());
-        if !still_the_preset(self.rust().preset_started, active, remaining, Instant::now()) {
-            self.as_mut().choose_preset(0);
-        }
-        self.as_mut().set_awake_summary(QString::from(&summarise(active, remaining)));
     }
 }
 
@@ -933,39 +661,6 @@ fn with_panel(action: impl FnOnce(Pin<&mut qobject::KavvernaPanel>) + Send + 'st
     }
 }
 
-/// How long after a preset is pressed a publish may still describe the hold from before it:
-/// the awake thread can have sent one just before it read the new command.
-const PRESET_SETTLING: Duration = Duration::from_secs(2);
-/// How far a hold's end may sit from where its preset put it and still be that preset's hold.
-const PRESET_DRIFT: Duration = Duration::from_secs(3);
-
-/// Whether the published hold is still the one a preset started. A hold that ends somewhere
-/// else was extended, or replaced from the tray or the remote interface, and no preset stands
-/// for it any more.
-fn still_the_preset(
-    started: Option<(Instant, Duration)>,
-    active: bool,
-    remaining: Option<Duration>,
-    now: Instant,
-) -> bool {
-    let Some((pressed, length)) = started else {
-        return false;
-    };
-    let settling = now.saturating_duration_since(pressed) < PRESET_SETTLING;
-    let ends_where_it_should = active
-        && remaining.is_some_and(|left| {
-            let wanted = pressed + length;
-            let ends = now + left;
-            ends.saturating_duration_since(wanted).max(wanted.saturating_duration_since(ends))
-                <= PRESET_DRIFT
-        });
-    ends_where_it_should || settling
-}
-
-pub fn publish_awake(active: bool, remaining: Option<Duration>) {
-    with_panel(move |panel| panel.apply(active, remaining));
-}
-
 /// Flipped on the Qt thread, where the panel's own state is the authority. Reading a mirror
 /// of it from the tray thread would race with the user closing the panel by hand.
 pub fn toggle() {
@@ -1059,51 +754,5 @@ mod tests {
         assert!(moved_off_the_icon(&stored, &panel_anchor::entry("DP-1", 1700, 1060)));
         assert!(moved_off_the_icon(&stored, &panel_anchor::entry("HDMI-A-1", 1850, 1060)));
         assert!(moved_off_the_icon("", &panel_anchor::entry("DP-1", 1850, 1060)));
-    }
-
-    const HOUR: Duration = Duration::from_secs(3600);
-
-    #[test]
-    fn a_hold_ending_where_its_preset_put_it_keeps_the_preset() {
-        let pressed = Instant::now();
-        let later = pressed + Duration::from_secs(600);
-        let left = HOUR - Duration::from_secs(600);
-
-        assert!(still_the_preset(Some((pressed, HOUR)), true, Some(left), later));
-    }
-
-    #[test]
-    fn an_extended_hold_is_no_preset_of_ours() {
-        let pressed = Instant::now();
-        let later = pressed + Duration::from_secs(600);
-        let left = HOUR - Duration::from_secs(600) + Duration::from_secs(900);
-
-        assert!(!still_the_preset(Some((pressed, HOUR)), true, Some(left), later));
-    }
-
-    #[test]
-    fn the_hold_from_before_the_press_is_forgiven_while_the_press_settles() {
-        let pressed = Instant::now();
-        let moments_later = pressed + Duration::from_millis(300);
-
-        assert!(still_the_preset(Some((pressed, HOUR)), false, None, moments_later));
-        assert!(still_the_preset(Some((pressed, HOUR)), true, Some(2 * HOUR), moments_later));
-    }
-
-    #[test]
-    fn a_released_hold_clears_the_preset_once_settled() {
-        let pressed = Instant::now();
-        let later = pressed + Duration::from_secs(10);
-
-        assert!(!still_the_preset(Some((pressed, HOUR)), false, None, later));
-    }
-
-    #[test]
-    fn a_hold_with_no_end_has_no_preset() {
-        let pressed = Instant::now();
-        let later = pressed + Duration::from_secs(10);
-
-        assert!(!still_the_preset(Some((pressed, HOUR)), true, None, later));
-        assert!(!still_the_preset(None, true, Some(HOUR), later));
     }
 }
