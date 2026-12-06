@@ -35,7 +35,11 @@ QtObject {
                 controlDown: Qt.rgba(1, 1, 1, 0.16),
                 primaryText: Qt.rgba(1, 1, 1, 0.95),
                 secondaryText: Qt.rgba(1, 1, 1, 0.52),
-                mutedText: Qt.rgba(1, 1, 1, 0.25)
+                mutedText: Qt.rgba(1, 1, 1, 0.25),
+                cavemanSkin: "#B07A52",
+                cavemanHide: "#563722",
+                cavemanStone: "#4A423A",
+                cavemanMouth: "#24160E"
             },
             light: {
                 // Burnt down on parchment: the bright flame reads at 3.4 to 1 there, below
@@ -51,7 +55,11 @@ QtObject {
                 controlDown: Qt.rgba(0.30, 0.24, 0.15, 0.28),
                 primaryText: Qt.rgba(0.13, 0.10, 0.07, 0.95),
                 secondaryText: Qt.rgba(0.11, 0.09, 0.06, 0.72),
-                mutedText: Qt.rgba(0.11, 0.09, 0.06, 0.50)
+                mutedText: Qt.rgba(0.11, 0.09, 0.06, 0.50),
+                cavemanSkin: "#9A6440",
+                cavemanHide: "#5A3A24",
+                cavemanStone: "#9C8F7C",
+                cavemanMouth: "#24160E"
             }
         },
         tide: {
@@ -68,7 +76,11 @@ QtObject {
                 controlDown: Qt.rgba(1, 1, 1, 0.16),
                 primaryText: "#C0CAF5",
                 secondaryText: Qt.alpha("#C0CAF5", 0.66),
-                mutedText: Qt.alpha("#C0CAF5", 0.34)
+                mutedText: Qt.alpha("#C0CAF5", 0.34),
+                cavemanSkin: "#A08890",
+                cavemanHide: "#3E4566",
+                cavemanStone: "#3A3F55",
+                cavemanMouth: "#12131B"
             },
             light: {
                 // The same water in daylight: cool grey ground, the accent deepened until it
@@ -83,7 +95,11 @@ QtObject {
                 controlDown: Qt.rgba(0.14, 0.16, 0.23, 0.28),
                 primaryText: Qt.alpha("#24283B", 0.95),
                 secondaryText: Qt.alpha("#24283B", 0.75),
-                mutedText: Qt.alpha("#24283B", 0.52)
+                mutedText: Qt.alpha("#24283B", 0.52),
+                cavemanSkin: "#8E6E6A",
+                cavemanHide: "#3E4766",
+                cavemanStone: "#9298AA",
+                cavemanMouth: "#1A1C28"
             }
         },
         ember: {
@@ -100,7 +116,11 @@ QtObject {
                 controlDown: Qt.rgba(1, 1, 1, 0.16),
                 primaryText: Qt.rgba(1.0, 0.97, 0.95, 0.95),
                 secondaryText: Qt.rgba(1.0, 0.95, 0.92, 0.54),
-                mutedText: Qt.rgba(1.0, 0.95, 0.92, 0.27)
+                mutedText: Qt.rgba(1.0, 0.95, 0.92, 0.27),
+                cavemanSkin: "#B8735A",
+                cavemanHide: "#5A2A1E",
+                cavemanStone: "#4E3A34",
+                cavemanMouth: "#22100C"
             },
             light: {
                 // Fired clay: terracotta ground, the red deepened to brick so it carries
@@ -115,7 +135,11 @@ QtObject {
                 controlDown: Qt.rgba(0.32, 0.20, 0.15, 0.28),
                 primaryText: Qt.rgba(0.15, 0.09, 0.07, 0.95),
                 secondaryText: Qt.rgba(0.13, 0.08, 0.06, 0.72),
-                mutedText: Qt.rgba(0.13, 0.08, 0.06, 0.50)
+                mutedText: Qt.rgba(0.13, 0.08, 0.06, 0.50),
+                cavemanSkin: "#A0583E",
+                cavemanHide: "#5E2A1E",
+                cavemanStone: "#9E8676",
+                cavemanMouth: "#22100C"
             }
         }
     })
@@ -158,6 +182,12 @@ QtObject {
     /// The designer's amber and yellow all but vanish on light parchment (1.5:1 and 1.1:1), so
     /// on light Torch the hearth gets a dark amber hairline. Nothing anywhere else.
     readonly property color fireRim: designersColours && !dark ? "#8a5300" : "transparent"
+    /// The caveman by the campfire: skin, the fur he wears as hair, beard and tunic, the stone he
+    /// sits on, and the inside of his mouth. The fire lights his near side on top of these.
+    readonly property color cavemanSkin: shade.cavemanSkin
+    readonly property color cavemanHide: shade.cavemanHide
+    readonly property color cavemanStone: shade.cavemanStone
+    readonly property color cavemanMouth: shade.cavemanMouth
     /// The light the campfire throws round itself: a flame rather than a wash, so it is several
     /// times brighter than the glow.
     readonly property color torchlight: Qt.alpha(fireEdge, dark ? 0.55 : 0.42)

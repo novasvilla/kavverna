@@ -81,6 +81,11 @@ Item {
     /// Seconds on the one clock that moves the flame, its light and the meter.
     property real time: 0
     property real heat: 0.15
+    /// The voice for the caveman's jaw: faster than the heat, so it opens and shuts on syllables.
+    property real voice: 0
+    // Under a murmur his mouth stays shut rather than trembling with the room.
+    readonly property real wantedVoice: capsule.stage === capsule.listening && !capsule.dim
+        ? Math.max(0, (capsule.loudness - 0.2) / 0.8) : 0
     readonly property real flicker: 0.9 + 0.1 * campfire.wave(capsule.time * 1.3, 7)
 
     onWantedHeatChanged: {
@@ -100,6 +105,7 @@ Item {
             // Quick to catch a voice and slow to let it go, so syllables do not make it pump.
             const rising = capsule.wantedHeat > capsule.heat
             capsule.heat += (capsule.wantedHeat - capsule.heat) * (rising ? 0.14 : 0.06)
+            capsule.voice += (capsule.wantedVoice - capsule.voice) * 0.4
         }
     }
 
@@ -151,7 +157,8 @@ Item {
     readonly property bool spoke: capsule.settled.length + capsule.tentative.length > 0
     readonly property bool hasWords: !capsule.refused
                                      && (capsule.spoke || capsule.notice.length > 0)
-    readonly property int fixedWidth: capsule.inset + campfire.implicitWidth + capsule.theme.gapSnug
+    readonly property int fixedWidth: capsule.inset + caveman.implicitWidth + capsule.theme.gapTight
+        + campfire.implicitWidth + capsule.theme.gapSnug
         + capsule.slotWidth + capsule.trailing
         + (capsule.clockShown ? capsule.theme.gap + timeLabel.implicitWidth : 0)
         + capsule.controlsRoom
@@ -248,9 +255,21 @@ Item {
             }
         }
 
+        Caveman {
+            id: caveman
+            x: capsule.inset
+            y: campfire.y + campfire.height - caveman.height - 1
+            theme: capsule.theme
+            time: capsule.time
+            voice: capsule.voice
+            heat: capsule.heat
+            resting: capsule.stage === capsule.thinking || capsule.delivered
+            opacity: capsule.refused ? capsule.theme.gone : 1
+        }
+
         Campfire {
             id: campfire
-            x: capsule.inset
+            x: caveman.x + caveman.width + capsule.theme.gapTight
             anchors.verticalCenter: parent.verticalCenter
             theme: capsule.theme
             time: capsule.time
