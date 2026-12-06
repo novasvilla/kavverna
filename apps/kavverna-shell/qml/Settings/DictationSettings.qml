@@ -47,8 +47,14 @@ Section {
                     Layout.fillWidth: true
                     spacing: dictationSection.theme.gapSnug
 
-                    Label {
+                    // Gives way first, so the badge stays beside it and the buttons keep their size.
+                    LongLabel {
+                        theme: dictationSection.theme
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
                         text: modelRow.modelData.label
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
                         font.pixelSize: dictationSection.theme.textBody
                         font.bold: modelRow.modelData.inUse
                         color: dictationSection.theme.primaryText
