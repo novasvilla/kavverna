@@ -35,8 +35,7 @@ Window {
             if (!pill.visible) {
                 pill.screen = pill.screenNamed(pill.view.output)
             }
-            if (pill.view.phase === capsule.listening
-                    && (!pill.present || pill.stage !== capsule.listening)) {
+            if (pill.view.phase === capsule.listening && pill.listeningSince === 0) {
                 pill.listeningSince = Date.now()
                 pill.elapsed = 0
             }
@@ -53,7 +52,14 @@ Window {
     Connections {
         target: pill.view
 
-        function onPhaseChanged() { Qt.callLater(pill.follow) }
+        // Cleared at once rather than in the deferred follow, which may only ever see the
+        // next take's Listening after this one's.
+        function onPhaseChanged() {
+            if (pill.view.phase !== capsule.listening) {
+                pill.listeningSince = 0
+            }
+            Qt.callLater(pill.follow)
+        }
         function onSettledChanged() { Qt.callLater(pill.follow) }
         function onTentativeChanged() { Qt.callLater(pill.follow) }
         function onNoticeChanged() { Qt.callLater(pill.follow) }
@@ -62,7 +68,7 @@ Window {
     Timer {
         interval: 250
         repeat: true
-        running: pill.present && pill.stage === capsule.listening
+        running: pill.present && pill.stage === capsule.listening && pill.listeningSince > 0
         onTriggered: pill.elapsed = Math.floor((Date.now() - pill.listeningSince) / 1000)
     }
 

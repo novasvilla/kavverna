@@ -233,7 +233,7 @@ Section {
                 Bubble {
                     theme: dictationSection.theme
                     target: cardMissing
-                    text: "Speech runs slowly without it. Restarting the computer may bring it back."
+                    text: "Speech runs slowly without one. If this computer has one, restarting may bring it back."
                     shown: cardMissingHover.hovered
                 }
             }
