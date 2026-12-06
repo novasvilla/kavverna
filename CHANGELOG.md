@@ -3,6 +3,14 @@
 Versions are `major.minor.fix.build`. The first three are the release; the fourth is the
 build that produced the binary, stamped by CI and zero for anything built by hand.
 
+## 0.7.1
+
+### Fixed
+
+- **Every dictation model fits its row.** With the compressed Turbo model installed, in use and
+  recommended, the model list ran past the edge of Settings and hid its buttons. A long name now
+  wraps and shortens instead, and the buttons keep their room.
+
 ## 0.7.0
 
 ### Added
