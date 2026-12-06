@@ -36,6 +36,12 @@ that inspired it.
 - [ksni](https://github.com/iovxw/ksni), for the StatusNotifierItem implementation
 - [layer-shell-qt](https://invent.kde.org/plasma/layer-shell-qt), which is what lets the
   panel, the shelf and the drag outline place themselves at all
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) by Georgi Gerganov and the ggml
+  authors, reached through [whisper-rs](https://codeberg.org/tazz4843/whisper-rs), which
+  recognises speech for dictation
+- OpenAI's [Whisper](https://github.com/openai/whisper) models and the
+  [Silero VAD](https://github.com/snakers4/silero-vad) voice detector, downloaded in the
+  form whisper.cpp publishes
 
 ## People
 

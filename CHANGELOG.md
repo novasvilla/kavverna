@@ -3,17 +3,88 @@
 Versions are `major.minor.fix.build`. The first three are the release; the fourth is the
 build that produced the binary, stamped by CI and zero for anything built by hand.
 
-## Unreleased
+## 0.7.0
+
+### Added
+
+- **Dictation.** Hold `Meta+H` and speak, and the words are pasted where you are typing when the
+  key comes up. A short tap starts a dictation that leaves the hands free, and a second tap ends
+  it. Speech is recognised by Whisper on this computer, on the main graphics card through
+  Vulkan, so nothing you say leaves the machine. The model loads when a dictation starts and
+  leaves video memory after five minutes without one.
+- **Words as you speak them.** A pill at the bottom of the screen shows the words while they are
+  recognised, faded until two passes agree and solid after, with the elapsed time and a meter
+  for the voice. Kavverna's campfire burns at its left, in the colours of the theme in use: the
+  flame rises and throws embers with the voice and banks to embers while the words are worked
+  out. A caveman sits by the fire and his jaw moves with the voice. The pill has a check that
+  finishes and pastes and a cross that cancels, and the tray mark burns a small flame for as
+  long as a dictation runs.
+- **Pasting that works everywhere.** The text goes into whatever has focus when the dictation
+  ends, all at once through the clipboard with `Shift+Insert`, so terminals take it as readily
+  as editors and accented letters arrive intact. The text the clipboard held before is put back
+  afterwards. When the paste cannot be sent, the text stays on the clipboard and the pill says
+  so.
+- **Dictation that knows when to stop.** A hands-free dictation finishes and pastes on its own
+  after three, five or ten seconds with neither voice nor new words, five by default, or never.
+  A quiet click says the microphone is ready and a falling pair says the take has ended, both
+  switchable. A muted microphone is refused with a notice instead of recording silence.
+- **Spoken punctuation and your own words.** "Comma", "full stop", "new line" and "new
+  paragraph", and their Spanish equivalents such as "coma" and "punto y aparte", become the
+  marks they name, and a capital follows every full stop. A list of words in Settings teaches
+  Whisper the names it would otherwise mishear.
+- **Speech models managed in the app.** Settings lists the Whisper models with their sizes,
+  marks the one recommended for this computer's graphics card and language, and downloads,
+  switches and deletes them. A download resumes where it stopped and is checked against its
+  known checksum before it is used. Models another Whisper application already downloaded are
+  found and taken in without a second copy, and a model you delete stays deleted.
+- **Dictation on a slow device.** Without a discrete graphics card the pill says so, and speech
+  runs on the integrated card or the processor. When a live pass is too slow, live words stop
+  for that take and the whole text still arrives at the end. A graphics card chosen in
+  Settings that has since gone falls back to the automatic choice.
+- **A Dictation card on the Tools page,** with its switch, its state, the model in use and a
+  quick switch among the installed ones, Download for the recommended model, the language and
+  the silence before it stops.
+- **Quick toggles.** One row on the Tools page for dark mode, night light, lock, screens off
+  and eject. Night light turns warm at once even when it was never set up, and turning it off
+  puts back the settings it had. Eject unmounts and ejects every removable drive and says why
+  when one refuses.
+- **Every global shortcut on one screen.** `Meta+K` opens a guide listing every shortcut the
+  desktop knows, grouped by application with Kavverna first, with a search field. Escape
+  clears the search, then closes.
+- **Updates through pacman, off by default.** Switched on under Settings, Updates, a pacman
+  install asks GitHub at most once a day, or on Check now, whether a newer release exists,
+  downloads it and checks its signature against the key built into the app. Restart to update
+  installs it with one password prompt, never in the middle of a dictation. If the new version
+  does not start properly within a minute, Kavverna asks for the password again, puts the
+  previous one back and never offers the failed version again. Release packages now carry that signature.
+- **`--selftest` covers dictation,** with a line for the Vulkan device and one for the model.
 
 ### Changed
 
+- **Switches take effect at once.** Every utility starts when its switch goes on and stops when
+  it goes off, with no restart: its thread ends and its connections, handles and readings go
+  with it. With all three sound utilities off, Kavverna leaves the audio graph entirely; with
+  both monitors off, it lets go of the graphics cards.
+- **Every utility's switch lives in Settings,** in the section for its page. A switched-off
+  utility hides from the panel the way a removed one does. Dictation's card keeps its own
+  switch.
+- **The network, only when asked.** Kavverna connects to the network for two things: a speech
+  model download you press, and updates once you switch them on. There is still no account and
+  no telemetry.
 - **The pointer nudge no longer needs ydotool.** It moves the pointer and presses keys through
   KWin's fake input, which the desktop file now declares, so there is no daemon to run and no
   `input` group to join. ydotool left the optional dependencies, and `--selftest` checks for
   KWin's fake input instead of ydotool's socket.
 - **Building needs whisper.cpp's Vulkan tools:** cmake, the Vulkan and SPIR-V headers and
   `glslc`. Dictation recognises speech with whisper.cpp on the graphics card, and the package
-  now depends on the Vulkan loader for it.
+  now depends on the Vulkan loader for it, and on `plasma-workspace` for the dark mode toggle.
+
+### Fixed
+
+- **The tray offers only what is ready.** Keep awake, the clipboard and the shelf appeared in
+  the tray menu while switched off, and pressing them did nothing.
+- **The AI agents reading cannot hang.** When asking Claude Code for its usage failed abruptly,
+  the reading waited for an answer that never came.
 
 ## 0.6.0
 

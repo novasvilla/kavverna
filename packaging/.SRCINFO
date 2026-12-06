@@ -1,6 +1,6 @@
 pkgbase = kavverna
 	pkgdesc = One tray icon for the utilities a KDE Plasma desktop is missing
-	pkgver = 0.6.0
+	pkgver = 0.7.0
 	pkgrel = 1
 	url = https://github.com/novasvilla/kavverna
 	arch = x86_64
@@ -24,7 +24,7 @@ pkgbase = kavverna
 	depends = plasma-workspace
 	options = !lto
 	options = !debug
-	source = kavverna::git+https://github.com/novasvilla/kavverna.git#tag=v0.6.0
+	source = kavverna::git+https://github.com/novasvilla/kavverna.git#tag=v0.7.0
 	sha256sums = SKIP
 
 pkgname = kavverna

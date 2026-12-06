@@ -356,8 +356,6 @@ Being straight about this up front, because these limits are not going away:
 In roughly this order. Anything here is a good place to start if you want to help.
 
 - **Monitor alerts** for sustained load, heat, memory pressure or low storage.
-- **Quick toggles**: dark mode, lock, screens off, night colour, eject removable disks. Nearly
-  all one call each, and the tools page has room.
 - **Pasting straight from the picker** into the application you were in, which needs synthetic
   input and is why it is not here yet.
 - **Text snippets**, expanded through the input method rather than by typing keystrokes, so it
@@ -366,9 +364,6 @@ In roughly this order. Anything here is a good place to start if you want to hel
 - **Answering in KRunner**, so the history and the snippets are reachable from the launcher
   everyone already uses.
 - **A second history for the middle-click selection**, which macOS has no concept of.
-- **A shortcut guide**, showing what is bound across the whole session and where two things
-  collide. KGlobalAccel knows every global shortcut, which is more than the desktop surfaces
-  anywhere today.
 - **Fan control**, last, with its own privileged daemon and a thermal watchdog. A fan left
   stopped can damage hardware, so it waits until it can be done properly.
 

@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-usage"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "directories",
  "rusqlite",
@@ -71,7 +71,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app-identity"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tempfile",
 ]
@@ -549,7 +549,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "clipboard-history"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "htmd",
@@ -921,7 +921,7 @@ checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
 
 [[package]]
 name = "dictation"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "directories",
  "hound",
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "feature-catalog"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "strum",
  "strum_macros",
@@ -1431,7 +1431,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "https-download"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.20",
@@ -1683,7 +1683,7 @@ dependencies = [
 
 [[package]]
 name = "kavverna-shell"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "agent-usage",
  "clipboard-history",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "kde-bridge"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "synthetic-input",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "keep-awake"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "fastrand",
  "synthetic-input",
@@ -1856,7 +1856,7 @@ dependencies = [
 
 [[package]]
 name = "link-cleaner"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "url",
 ]
@@ -2489,7 +2489,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "preferences"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "directories",
  "serde_json",
@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "shelf"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "directories",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "sound-mixer"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "app-identity",
  "libspa",
@@ -3279,7 +3279,7 @@ dependencies = [
 
 [[package]]
 name = "synthetic-input"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "thiserror 2.0.20",
  "wayland-client",
@@ -3301,7 +3301,7 @@ dependencies = [
 
 [[package]]
 name = "system-monitor"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "app-identity",
  "libc",
@@ -3649,7 +3649,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updates"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "https-download",
  "libc",
