@@ -307,7 +307,7 @@
     Updates, a pacman install asks GitHub at most once a day whether a newer release exists,
     downloads it and checks its signature against the key built into the app. Restart to update
     installs it with one password prompt, never mid-dictation, and a version that does not start
-    properly within a minute is rolled back.</li>
+    properly within a minute is rolled back. Turning them on is recommended.</li>
   </ul>
 
   <h3>Sound</h3>
@@ -796,13 +796,19 @@ minisign -Vm kavverna-x86_64.pkg.tar.zst -P RWRmYEnIxe0qgKcpUT2reqMISKb2ckOoggIK
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   function sync() {
     const go = seen && !document.hidden && !reduce.matches;
-    if (go && !raf) { stage.classList.add("moving"); last = null; raf = requestAnimationFrame(frame); }
+    if (go && !raf) { last = null; raf = requestAnimationFrame(frame); }
     if (!go && raf) { cancelAnimationFrame(raf); raf = 0; }
   }
-  reduce.addEventListener("change", () => { if (reduce.matches) { sync(); still(); } else { current = -1; sync(); } });
+  function play() {
+    stage.classList.add("moving");
+    current = 0;
+    scenes.forEach((s, n) => s.desk.parentElement.classList.toggle("on", n === 0));
+    draw(scenes[0], 0);
+  }
+  reduce.addEventListener("change", () => { sync(); if (reduce.matches) still(); else { play(); sync(); } });
   document.addEventListener("visibilitychange", sync);
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; sync(); }).observe(figure);
-  still();
+  if (reduce.matches) still(); else play();
 })();
 </script>
 

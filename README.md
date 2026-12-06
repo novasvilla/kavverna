@@ -280,7 +280,8 @@ not. See [CREDITS.md](CREDITS.md).
   install asks GitHub at most once a day, or on Check now, whether a newer release exists,
   downloads it and checks its signature against the key built into the app. Restart to update
   installs it with one password prompt, never in the middle of a dictation. A new version that
-  does not start properly within a minute is rolled back and never offered again.
+  does not start properly within a minute is rolled back and never offered again. Turning them
+  on is recommended.
 - **`--selftest`** reports what the machine offers of everything Kavverna relies on, one line
   each, the graphics card dictation would use and its model included, so a report from an
   untested distribution arrives as data.
