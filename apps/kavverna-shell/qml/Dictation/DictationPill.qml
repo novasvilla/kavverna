@@ -22,6 +22,8 @@ Window {
     property string settled: ""
     property string tentative: ""
     property int elapsed: 0
+    // The clock counts here rather than from the view: a slow live pass holds every update back.
+    property real listeningSince: 0
 
     // Copied by hand rather than bound with a `when`: a bound value changing in the same
     // update as its condition is written once more on its way out, and the exit would show idle.
@@ -32,10 +34,14 @@ Window {
             if (!pill.visible) {
                 pill.screen = pill.screenNamed(pill.view.output)
             }
+            if (pill.view.phase === capsule.listening
+                    && (!pill.present || pill.stage !== capsule.listening)) {
+                pill.listeningSince = Date.now()
+                pill.elapsed = 0
+            }
             pill.stage = pill.view.phase
             pill.settled = pill.view.settled
             pill.tentative = pill.view.tentative
-            pill.elapsed = pill.view.elapsed
         }
         pill.present = pill.shown
     }
@@ -48,7 +54,13 @@ Window {
         function onPhaseChanged() { Qt.callLater(pill.follow) }
         function onSettledChanged() { Qt.callLater(pill.follow) }
         function onTentativeChanged() { Qt.callLater(pill.follow) }
-        function onElapsedChanged() { Qt.callLater(pill.follow) }
+    }
+
+    Timer {
+        interval: 250
+        repeat: true
+        running: pill.present && pill.stage === capsule.listening
+        onTriggered: pill.elapsed = Math.floor((Date.now() - pill.listeningSince) / 1000)
     }
 
     Component.onCompleted: pill.follow()

@@ -15,6 +15,9 @@ const SILENCE_SPAN: usize = SAMPLE_RATE;
 /// differently once the window has to move past it.
 const FORCED_SETTLE_DEPTH: Duration = Duration::from_secs(5);
 const NANOS_PER_SAMPLE: u64 = 1_000_000_000 / SAMPLE_RATE as u64;
+/// A live pass slower than this means a device too slow to keep up while recording, so the take
+/// stops decoding live and leaves all of it to the final pass.
+const SLOW_PASS: Duration = Duration::from_millis(1500);
 
 pub struct Config {
     pub language: String,
@@ -34,6 +37,8 @@ pub struct Progress {
     pub silent: bool,
     /// Time since the source last delivered a sample, so a stalled stream reads apart from silence.
     pub since_audio: Duration,
+    /// A live pass is starting, and no progress comes until it ends.
+    pub decoding: bool,
 }
 
 /// One dictation, from the first sample recorded to the text it returns.
@@ -76,6 +81,7 @@ impl Dictation {
             last_heard: Instant::now(),
             decoded: 0,
             last_pass: Instant::now(),
+            live_off: false,
             settled_sample: 0,
             settled: String::new(),
             tentative: String::new(),
@@ -161,6 +167,7 @@ struct Live {
     /// Samples recorded when the last live pass ran, so a pass never repeats on the same audio.
     decoded: usize,
     last_pass: Instant,
+    live_off: bool,
     settled_sample: usize,
     settled: String,
     tentative: String,
@@ -192,13 +199,18 @@ impl Live {
     ) -> Result<(), DictationError> {
         self.drain()?;
         loop {
-            if self.audio.len() > self.decoded && self.last_pass.elapsed() >= self.live_every {
-                self.pass()?;
+            if !self.live_off
+                && self.audio.len() > self.decoded
+                && self.last_pass.elapsed() >= self.live_every
+            {
+                self.pass(&on_progress)?;
             }
+            // Drained after any pass rather than before, or a long pass would read as a dead
+            // microphone.
+            self.drain()?;
             on_progress(self.progress());
-            match stopped.recv_timeout(DRAIN_EVERY) {
-                Err(RecvTimeoutError::Timeout) => self.drain()?,
-                Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+            if !matches!(stopped.recv_timeout(DRAIN_EVERY), Err(RecvTimeoutError::Timeout)) {
+                break;
             }
         }
         self.drain()
@@ -213,7 +225,7 @@ impl Live {
         Ok(())
     }
 
-    fn pass(&mut self) -> Result<(), DictationError> {
+    fn pass(&mut self, on_progress: &impl Fn(Progress)) -> Result<(), DictationError> {
         self.decoded = self.audio.len();
         self.last_pass = Instant::now();
         if self.audio.len() - self.settled_sample > self.window {
@@ -225,7 +237,13 @@ impl Live {
         if !worth_decoding(window) {
             return Ok(());
         }
+        on_progress(Progress { decoding: true, ..self.progress() });
+        let began = Instant::now();
         let current = self.recognizer.transcribe(window, &self.prompt)?;
+        if began.elapsed() > SLOW_PASS {
+            tracing::warn!(took = ?began.elapsed(), "live pass too slow, live words off");
+            self.live_off = true;
+        }
         let previous = match &self.latest {
             Some(pass) if pass.start == start && pass.settled == 0 => &pass.segments[..],
             _ => &[],
@@ -282,6 +300,7 @@ impl Live {
             level: self.source.level(),
             silent: tail.is_some_and(|tail| tail.iter().all(|s| *s == 0.0)),
             since_audio: self.last_heard.elapsed(),
+            decoding: false,
         }
     }
 }

@@ -20,10 +20,9 @@ use std::time::{Duration, Instant};
 const TICK: Duration = Duration::from_millis(100);
 /// A press released sooner than this was a tap, and the dictation runs until the next press.
 const TAP: Duration = Duration::from_millis(350);
-/// A slow live pass delays progress without losing audio, so only audio itself going quiet, or
-/// progress gone for far longer than any pass, means the microphone failed.
 const NO_AUDIO: Duration = Duration::from_secs(2);
-/// A drain error ends the session's progress altogether.
+/// A drain error ends the session's progress altogether. A live pass says it is starting and may
+/// then hold progress back for as long as the device needs, so this applies only outside one.
 const NO_PROGRESS: Duration = Duration::from_secs(5);
 const SHOWN: Duration = Duration::from_millis(700);
 const SHOWN_MUTED: Duration = Duration::from_millis(1500);
@@ -783,11 +782,12 @@ struct Taking {
     started: Instant,
     progressed: Instant,
     since_audio: Duration,
+    decoding: bool,
     hush: Hush,
 }
 
-fn stalled(since_audio: Duration, since_progress: Duration) -> bool {
-    since_audio > NO_AUDIO || since_progress >= NO_PROGRESS
+fn stalled(since_audio: Duration, since_progress: Duration, decoding: bool) -> bool {
+    since_audio > NO_AUDIO || (!decoding && since_progress >= NO_PROGRESS)
 }
 
 struct On {
@@ -826,6 +826,7 @@ impl On {
                 };
                 taking.progressed = now;
                 taking.since_audio = progress.since_audio;
+                taking.decoding = progress.decoding;
                 taking.hush.heard(progress.level, &progress.settled, &progress.tentative, now);
                 tracing::debug!(
                     settled = progress.settled.chars().count(),
@@ -885,7 +886,7 @@ impl On {
             self.finish(events, on_change);
         }
         if self.taking.as_ref().is_some_and(|taking| {
-            stalled(taking.since_audio, now.duration_since(taking.progressed))
+            stalled(taking.since_audio, now.duration_since(taking.progressed), taking.decoding)
         }) {
             tracing::error!("the dictation stopped hearing the microphone");
             self.cancel(on_change);
@@ -969,6 +970,7 @@ impl On {
             started: now,
             progressed: now,
             since_audio: Duration::ZERO,
+            decoding: false,
             hush,
         });
     }
@@ -1013,9 +1015,10 @@ impl On {
     fn cancel(&mut self, on_change: &dyn Fn()) {
         self.target = None;
         if let Some(taking) = self.taking.take() {
+            // The join waits out a live pass, seconds on a slow device; the pill goes at once.
+            publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change);
             let recognizer = taking.dictation.cancel();
             self.give_back(recognizer);
-            publish(Snapshot { phase: Phase::Idle, ..Snapshot::default() }, on_change);
         }
         self.trigger.abandon();
     }
@@ -1189,18 +1192,24 @@ mod tests {
 
     #[test]
     fn a_slow_live_pass_alone_is_not_a_stall() {
-        assert!(!stalled(Duration::from_millis(100), Duration::from_secs(4)));
+        assert!(!stalled(Duration::from_millis(100), Duration::from_secs(4), false));
     }
 
     #[test]
     fn audio_that_stopped_arriving_is_a_stall() {
-        assert!(stalled(Duration::from_millis(2100), Duration::from_millis(50)));
-        assert!(!stalled(Duration::from_secs(2), Duration::from_millis(50)));
+        assert!(stalled(Duration::from_millis(2100), Duration::from_millis(50), false));
+        assert!(!stalled(Duration::from_secs(2), Duration::from_millis(50), false));
     }
 
     #[test]
     fn progress_gone_for_five_seconds_is_a_stall() {
-        assert!(stalled(Duration::ZERO, Duration::from_secs(5)));
+        assert!(stalled(Duration::ZERO, Duration::from_secs(5), false));
+    }
+
+    #[test]
+    fn a_live_pass_longer_than_no_progress_is_not_a_stall() {
+        assert!(!stalled(Duration::from_millis(50), NO_PROGRESS * 3, true));
+        assert!(stalled(NO_AUDIO * 2, NO_PROGRESS * 3, true));
     }
 
     fn blank() -> Preferences {

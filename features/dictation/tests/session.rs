@@ -458,3 +458,44 @@ fn a_source_failing_at_once_still_hands_the_recognizer_back() {
     assert!(matches!(text, Err(DictationError::Source(_))), "{text:?}");
     assert!(recognizer.is_some());
 }
+
+/// Takes longer than a live pass may on every call, as whisper does on a weak device.
+struct Sluggish(Calls);
+
+impl Recognizer for Sluggish {
+    fn transcribe(&mut self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, DictationError> {
+        self.0.0.lock().unwrap().push((audio.len(), prompt.to_owned()));
+        std::thread::sleep(Duration::from_millis(1600));
+        Ok(vec![segment(" despacio", 0, 1000)])
+    }
+}
+
+#[test]
+fn a_slow_live_pass_turns_live_passes_off() {
+    let calls = Calls::default();
+    let (dictation, progress) =
+        start(config(Duration::ZERO), Box::new(Steady), Box::new(Sluggish(calls.clone())));
+
+    wait_for(&progress, |p| p.decoding);
+    let after = wait_for(&progress, |p| !p.decoding);
+    assert!(after.since_audio < Duration::from_millis(250), "{:?}", after.since_audio);
+    for _ in 0..10 {
+        let p = progress.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(!p.decoding, "a second live pass started");
+    }
+    dictation.cancel();
+    assert_eq!(calls.lengths().len(), 1);
+}
+
+#[test]
+fn a_fast_recognizer_keeps_passing_live() {
+    let (recognizer, calls) = scripted(vec![]);
+    let (dictation, progress) = start(config(Duration::ZERO), Box::new(Steady), recognizer);
+    let mut passes = 0;
+    wait_for(&progress, |p| {
+        passes += usize::from(p.decoding);
+        passes >= 3
+    });
+    dictation.cancel();
+    assert!(calls.lengths().len() >= 3);
+}
