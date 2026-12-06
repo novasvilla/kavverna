@@ -1,4 +1,4 @@
-use crate::dictation_state::{self, Command, Phase, Snapshot};
+use crate::dictation_state::{self, Command, Hardware, Phase, Snapshot};
 use crate::settings;
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
@@ -33,12 +33,14 @@ pub mod qobject {
         #[qproperty(bool, silent)]
         #[qproperty(i32, elapsed)]
         #[qproperty(QString, output)]
+        #[qproperty(QString, notice)]
         #[qproperty(QString, models_json)]
         #[qproperty(QString, download_notice)]
         #[qproperty(QString, language)]
         #[qproperty(QString, words)]
         #[qproperty(i32, card)]
         #[qproperty(QString, cards_json)]
+        #[qproperty(bool, card_missing)]
         #[qproperty(i32, silence)]
         type DictationView = super::DictationViewRust;
     }
@@ -104,12 +106,14 @@ pub struct DictationViewRust {
     silent: bool,
     elapsed: i32,
     output: QString,
+    notice: QString,
     models_json: QString,
     download_notice: QString,
     language: QString,
     words: QString,
     card: i32,
     cards_json: QString,
+    card_missing: bool,
     silence: i32,
 }
 
@@ -246,6 +250,7 @@ impl qobject::DictationView {
     // it, and a layer surface cannot move once mapped.
     fn apply(mut self: Pin<&mut Self>, snapshot: Snapshot) {
         self.as_mut().set_output(QString::from(&snapshot.output));
+        self.as_mut().set_notice(QString::from(&snapshot.notice));
         self.as_mut().set_settled(QString::from(&snapshot.settled));
         self.as_mut().set_tentative(QString::from(&snapshot.tentative));
         self.as_mut().set_level(snapshot.level);
@@ -275,6 +280,7 @@ impl qobject::DictationView {
         if self.cards_json().to_string() != cards {
             self.as_mut().set_cards_json(QString::from(&cards));
         }
+        self.as_mut().set_card_missing(hardware.is_some_and(Hardware::card_missing));
         self.as_mut().set_phase(number(snapshot.phase));
     }
 }

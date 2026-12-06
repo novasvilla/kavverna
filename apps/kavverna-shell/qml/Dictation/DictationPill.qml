@@ -21,6 +21,7 @@ Window {
     property int stage: 0
     property string settled: ""
     property string tentative: ""
+    property string notice: ""
     property int elapsed: 0
     // The clock counts here rather than from the view: a slow live pass holds every update back.
     property real listeningSince: 0
@@ -42,6 +43,7 @@ Window {
             pill.stage = pill.view.phase
             pill.settled = pill.view.settled
             pill.tentative = pill.view.tentative
+            pill.notice = pill.view.notice
         }
         pill.present = pill.shown
     }
@@ -54,6 +56,7 @@ Window {
         function onPhaseChanged() { Qt.callLater(pill.follow) }
         function onSettledChanged() { Qt.callLater(pill.follow) }
         function onTentativeChanged() { Qt.callLater(pill.follow) }
+        function onNoticeChanged() { Qt.callLater(pill.follow) }
     }
 
     Timer {
@@ -101,6 +104,7 @@ Window {
         stage: pill.stage
         settled: pill.settled
         tentative: pill.tentative
+        notice: pill.notice
         elapsed: pill.elapsed
         level: pill.view.level
         silent: pill.view.silent

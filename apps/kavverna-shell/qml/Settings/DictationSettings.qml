@@ -211,11 +211,32 @@ Section {
         Layout.fillWidth: true
         spacing: dictationSection.theme.gapSnug
 
-        Label {
-            text: "Graphics card"
-            font.pixelSize: dictationSection.theme.textStrong
-            font.bold: true
-            color: dictationSection.theme.primaryText
+        RowLayout {
+            spacing: dictationSection.theme.gap
+
+            Label {
+                text: "Graphics card"
+                font.pixelSize: dictationSection.theme.textStrong
+                font.bold: true
+                color: dictationSection.theme.primaryText
+            }
+
+            Label {
+                id: cardMissing
+                visible: dictationSection.dictation.card_missing
+                text: "Not found"
+                font.pixelSize: dictationSection.theme.textBody
+                color: dictationSection.theme.ember
+
+                HoverHandler { id: cardMissingHover }
+
+                Bubble {
+                    theme: dictationSection.theme
+                    target: cardMissing
+                    text: "Speech runs slowly without it. Restarting the computer may bring it back."
+                    shown: cardMissingHover.hovered
+                }
+            }
         }
 
         ChoiceList {

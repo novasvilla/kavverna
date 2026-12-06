@@ -13,6 +13,8 @@ Item {
     property int stage: 0
     property string settled: ""
     property string tentative: ""
+    /// Shown in place of the words until the first ones arrive.
+    property string notice: ""
     property real level: 0
     property bool silent: false
     property int elapsed: 0
@@ -145,8 +147,9 @@ Item {
     readonly property rect clickable: Qt.rect(body.x + controls.x, body.y + controls.y,
                                               controls.width, controls.height)
     readonly property bool clockShown: !capsule.refused
+    readonly property bool spoke: capsule.settled.length + capsule.tentative.length > 0
     readonly property bool hasWords: !capsule.refused
-                                     && capsule.settled.length + capsule.tentative.length > 0
+                                     && (capsule.spoke || capsule.notice.length > 0)
     readonly property int fixedWidth: capsule.inset + campfire.implicitWidth + capsule.theme.gapSnug
         + capsule.slotWidth + capsule.trailing
         + (capsule.clockShown ? capsule.theme.gap + timeLabel.implicitWidth : 0)
@@ -315,12 +318,13 @@ Item {
             Text {
                 id: spoken
                 x: capsule.overflowing ? page.width - spoken.implicitWidth : 0
-                text: capsule.words(capsule.settled, capsule.tentative)
+                text: capsule.spoke ? capsule.words(capsule.settled, capsule.tentative)
+                                    : capsule.escaped(capsule.notice)
                 textFormat: Text.StyledText
                 wrapMode: Text.NoWrap
                 maximumLineCount: 1
-                font.pixelSize: capsule.theme.textStrong
-                color: capsule.theme.primaryText
+                font.pixelSize: capsule.spoke ? capsule.theme.textStrong : capsule.theme.textBody
+                color: capsule.spoke ? capsule.theme.primaryText : capsule.theme.ember
             }
         }
 

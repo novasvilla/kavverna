@@ -75,6 +75,12 @@ pub fn main_device() -> Device {
     device
 }
 
+/// No discrete card in sight, so speech runs on an integrated card or the processor, several
+/// times slower. A driver whose module and library disagree hides the card this way.
+pub fn no_discrete_card(cards: &[Card]) -> bool {
+    cards.iter().all(|card| card.integrated)
+}
+
 /// Memory of the card `main_device` picks, only when it is discrete.
 pub fn main_card_memory() -> Option<u64> {
     discrete_memory(&cards())
@@ -303,6 +309,13 @@ mod tests {
     #[test]
     fn no_card_means_the_processor() {
         assert_eq!(pick(&[]), Device::Cpu);
+    }
+
+    #[test]
+    fn only_a_discrete_card_counts_as_one() {
+        assert!(no_discrete_card(&[card(0, true, 46)]));
+        assert!(no_discrete_card(&[]));
+        assert!(!no_discrete_card(&[card(0, true, 46), card(1, false, 12)]));
     }
 
     #[test]

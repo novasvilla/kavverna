@@ -24,6 +24,7 @@ const NO_AUDIO: Duration = Duration::from_secs(2);
 /// A drain error ends the session's progress altogether. A live pass says it is starting and may
 /// then hold progress back for as long as the device needs, so this applies only outside one.
 const NO_PROGRESS: Duration = Duration::from_secs(5);
+const SLOW_DEVICE: &str = "Slow: graphics card not found";
 const SHOWN: Duration = Duration::from_millis(700);
 const SHOWN_MUTED: Duration = Duration::from_millis(1500);
 const SHOWN_LONGER: Duration = Duration::from_secs(3);
@@ -65,6 +66,8 @@ pub struct Snapshot {
     pub elapsed: Duration,
     /// The screen the pill shows on. Empty until dictation knows which window it serves.
     pub output: String,
+    /// Said on the pill until the first words arrive.
+    pub notice: String,
     /// Catalogue id, bytes held and bytes expected of the model being downloaded.
     pub download: Option<(String, u64, u64)>,
     /// Why the last download stopped, empty when it finished or was cancelled.
@@ -339,12 +342,16 @@ pub fn run(on_change: impl Fn()) {
 
 fn survey(on_change: &dyn Fn()) {
     if HARDWARE.get().is_none() {
-        let _ = HARDWARE.set(Hardware {
-            cards: dictation::cards(),
-            main_memory: dictation::main_card_memory(),
-        });
+        surveyed();
         on_change();
     }
+}
+
+fn surveyed() -> &'static Hardware {
+    HARDWARE.get_or_init(|| Hardware {
+        cards: dictation::cards(),
+        main_memory: dictation::main_card_memory(),
+    })
 }
 
 fn catalogued(id: &str) -> Option<&'static Model> {
@@ -758,6 +765,12 @@ pub struct Hardware {
     pub main_memory: Option<u64>,
 }
 
+impl Hardware {
+    pub fn card_missing(&self) -> bool {
+        dictation::no_discrete_card(&self.cards)
+    }
+}
+
 static HARDWARE: OnceLock<Hardware> = OnceLock::new();
 
 pub fn hardware() -> Option<&'static Hardware> {
@@ -798,6 +811,7 @@ struct On {
     delivery: Delivery,
     /// The screen of the window that had focus when the dictation started, where the pill shows.
     output: String,
+    notice: &'static str,
     /// Finding the main card wakes every graphics driver, so it is asked once.
     main_device: Option<Device>,
     shown_until: Option<Instant>,
@@ -812,6 +826,7 @@ impl On {
             engine: None,
             delivery: Delivery::default(),
             output: String::new(),
+            notice: "",
             main_device: None,
             shown_until: None,
         }
@@ -844,6 +859,7 @@ impl On {
                         silent: progress.silent,
                         elapsed: now.duration_since(taking.started),
                         output: self.output.clone(),
+                        notice: self.notice.to_owned(),
                         ..Snapshot::default()
                     },
                     on_change,
@@ -940,12 +956,19 @@ impl On {
         };
         // Known before the pill shows: it picks its screen once, as it appears.
         self.output = output_of(self.delivery.active_window().as_ref());
-        let output = self.output.clone();
-        publish(
-            Snapshot { phase: Phase::Loading, output: output.clone(), ..Snapshot::default() },
-            on_change,
-        );
-        publish(Snapshot { phase: Phase::Listening, output, ..Snapshot::default() }, on_change);
+        self.notice = if surveyed().card_missing() {
+            tracing::warn!("no discrete graphics card visible, speech recognition will be slow");
+            SLOW_DEVICE
+        } else {
+            ""
+        };
+        let starting = Snapshot {
+            output: self.output.clone(),
+            notice: self.notice.to_owned(),
+            ..Snapshot::default()
+        };
+        publish(Snapshot { phase: Phase::Loading, ..starting.clone() }, on_change);
+        publish(Snapshot { phase: Phase::Listening, ..starting }, on_change);
         let language = choice.language.clone();
         let recognizer = match self.engine_for(choice).take() {
             Ok(recognizer) => recognizer,

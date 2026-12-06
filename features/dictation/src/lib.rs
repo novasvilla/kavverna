@@ -21,7 +21,9 @@ pub use recognizer::Recognizer;
 pub use session::{Config, Dictation, Progress};
 pub use source::{AudioSource, WavSource};
 pub use vocabulary::Vocabulary;
-pub use whisper::{Card, Device, WhisperRecognizer, cards, main_card_memory, main_device};
+pub use whisper::{
+    Card, Device, WhisperRecognizer, cards, main_card_memory, main_device, no_discrete_card,
+};
 
 use std::time::Duration;
 
